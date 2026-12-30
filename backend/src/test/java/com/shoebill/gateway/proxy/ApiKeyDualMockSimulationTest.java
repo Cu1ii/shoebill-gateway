@@ -23,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shoebill.MockCorpusLoader;
 import com.shoebill.TestFixtures;
 import com.shoebill.gateway.admin.AdminDtos.CreateKeyReq;
 import com.shoebill.gateway.admin.AdminDtos.CreateKeyResp;
@@ -511,13 +512,18 @@ class ApiKeyDualMockSimulationTest {
 
     @Test
     void upstreamProviderKeyToMockAnswerMapVerifiesRoundRobinZeroLeakageAndKeyRemoval() throws Exception {
-        List<String> allProviderKeys = List.of(
-                "sk-prov-sim-01", "sk-prov-sim-02", "sk-prov-sim-03",
-                "sk-prov-sim-04", "sk-prov-sim-05", "sk-prov-sim-06"
-        );
+        int providerKeyCount = MockCorpusLoader.resolveIntProp(MockCorpusLoader.PROVIDER_KEY_COUNT_PROP, 6, 4, 200);
+        List<String> corpus = MockCorpusLoader.loadConfiguredCorpus().orElse(List.of());
+
+        List<String> allProviderKeys = new ArrayList<>();
         Map<String, String> providerKeyToMockAnswer = new LinkedHashMap<>();
-        for (int i = 0; i < allProviderKeys.size(); i++) {
-            providerKeyToMockAnswer.put(allProviderKeys.get(i), "[PROV_MOCK_ANS_" + (i + 1) + "] response-from-key-" + (i + 1));
+        for (int i = 0; i < providerKeyCount; i++) {
+            String pKey = String.format("sk-prov-sim-%03d", i + 1);
+            allProviderKeys.add(pKey);
+            String answer = corpus.isEmpty()
+                    ? "[PROV_MOCK_ANS_" + (i + 1) + "] response-from-key-" + (i + 1)
+                    : String.format("[CORPUS_PROV#%03d] %s", i + 1, corpus.get(i % corpus.size()));
+            providerKeyToMockAnswer.put(pKey, answer);
         }
 
         // Upstream reads Authorization: Bearer <providerKey> directly and returns its bound mock answer
@@ -531,10 +537,11 @@ class ApiKeyDualMockSimulationTest {
 
             JsonNode req = objectMapper.readTree(reqBody);
             boolean stream = req.path("stream").asBoolean(false);
+            long compTokens = Math.max(10L, mockAnswer.length() / 3L);
             if (stream) {
-                sendSseAnswer(ex, mockAnswer, 0L, 0L, 20, 0, 10);
+                sendSseAnswer(ex, mockAnswer, 0L, 0L, 20L, 0L, compTokens);
             } else {
-                sendNonStreamAnswer(ex, mockAnswer, 20, 0, 10);
+                sendNonStreamAnswer(ex, mockAnswer, 20L, 0L, compTokens);
             }
         });
 
@@ -544,10 +551,12 @@ class ApiKeyDualMockSimulationTest {
         ChatAdmissionService admissionService = createAdmissionService();
         MockMvc mvc = buildMvc(admissionService);
 
-        // Fire 12 non-stream + 6 stream requests = 18 total -> each of 6 provider keys must be hit exactly 3 times
+        // Fire 2*N non-stream + N stream requests = 3*N total -> each of N provider keys must be hit exactly 3 times
+        int totalCalls = providerKeyCount * 3;
+        int nonStreamCalls = providerKeyCount * 2;
         Map<String, Integer> answerHitCounts = new HashMap<>();
-        for (int i = 0; i < 18; i++) {
-            boolean stream = (i >= 12);
+        for (int i = 0; i < totalCalls; i++) {
+            boolean stream = (i >= nonStreamCalls);
             String body = "{\"model\":\"gpt-4.1\",\"messages\":[{\"role\":\"user\",\"content\":\"req-" + i
                     + "\"}],\"stream\":" + stream + "}";
             MvcResult asyncRes = mvc.perform(post("/v1/chat/completions")
@@ -567,19 +576,25 @@ class ApiKeyDualMockSimulationTest {
             answerHitCounts.merge(content, 1, Integer::sum);
         }
 
-        assertEquals(6, answerHitCounts.size(), "All 6 provider-key mock answers must be served: " + answerHitCounts);
+        assertEquals(providerKeyCount, answerHitCounts.size(),
+                "All " + providerKeyCount + " provider-key mock answers must be served");
         for (String expectedAns : providerKeyToMockAnswer.values()) {
             assertEquals(3, answerHitCounts.getOrDefault(expectedAns, 0),
-                    "Expected strict Round-Robin count 3 for " + expectedAns);
+                    "Expected strict Round-Robin count 3 for provider key answer");
         }
 
-        // Remove 2 provider keys (simulating hot disable of sk-prov-sim-02 and sk-prov-sim-05)
-        List<String> reducedKeys = List.of("sk-prov-sim-01", "sk-prov-sim-03", "sk-prov-sim-04", "sk-prov-sim-06");
+        // Remove 2 provider keys (simulating hot disable of index 1 and index N-2)
+        String removedA = allProviderKeys.get(1);
+        String removedB = allProviderKeys.get(providerKeyCount - 2);
+        List<String> reducedKeys = allProviderKeys.stream()
+                .filter(k -> !k.equals(removedA) && !k.equals(removedB))
+                .toList();
         when(snapshotStore.get()).thenReturn(TestFixtures.snapshotWithUpstream(
                 upstreamBaseUrl, true, 30L, 10L, 60L, reducedKeys
         ));
         Map<String, Integer> reducedHits = new HashMap<>();
-        for (int i = 0; i < 12; i++) {
+        int reducedCalls = reducedKeys.size() * 3;
+        for (int i = 0; i < reducedCalls; i++) {
             String body = "{\"model\":\"gpt-4.1\",\"messages\":[{\"role\":\"user\",\"content\":\"reduced-" + i
                     + "\"}],\"stream\":false}";
             MvcResult asyncRes = mvc.perform(post("/v1/chat/completions")
@@ -594,9 +609,9 @@ class ApiKeyDualMockSimulationTest {
                     .at("/choices/0/message/content").asText();
             reducedHits.merge(content, 1, Integer::sum);
         }
-        assertFalse(reducedHits.containsKey(providerKeyToMockAnswer.get("sk-prov-sim-02")));
-        assertFalse(reducedHits.containsKey(providerKeyToMockAnswer.get("sk-prov-sim-05")));
-        assertEquals(4, reducedHits.size());
+        assertFalse(reducedHits.containsKey(providerKeyToMockAnswer.get(removedA)));
+        assertFalse(reducedHits.containsKey(providerKeyToMockAnswer.get(removedB)));
+        assertEquals(reducedKeys.size(), reducedHits.size());
         for (String k : reducedKeys) {
             assertEquals(3, reducedHits.getOrDefault(providerKeyToMockAnswer.get(k), 0));
         }
@@ -607,25 +622,30 @@ class ApiKeyDualMockSimulationTest {
 
     @Test
     void fabricatedUserApiKeysConcurrentMixedStreamAndNonStreamZeroCrossTalk() throws Exception {
-        // Fabricate 16 distinct user API keys across 12 users (4 users hold 2 keys each)
+        int userKeyCount = MockCorpusLoader.resolveIntProp(MockCorpusLoader.KEY_COUNT_PROP, 16, 4, 500);
+        List<String> corpus = MockCorpusLoader.loadConfiguredCorpus().orElse(List.of());
+        int distinctUsers = Math.max(1, (userKeyCount * 3) / 4);
+
         List<UserKeyProfile> profiles = new ArrayList<>();
         Map<String, UserKeyProfile> byPromptTag = new ConcurrentHashMap<>();
         Map<String, KeyIdentity> keyMap = new LinkedHashMap<>();
         Map<Long, UserIdentity> userMap = new LinkedHashMap<>();
         LocalDateTime winStart = LocalDateTime.of(2026, 12, 30, 0, 0, 0);
 
-        for (int i = 1; i <= 16; i++) {
-            long userId = 1000L + ((i - 1) % 12) + 1;
+        for (int i = 1; i <= userKeyCount; i++) {
+            long userId = 1000L + ((i - 1) % distinctUsers) + 1;
             long apiKeyId = 2000L + i;
-            String plainKey = String.format("sb-sk-sim-user-%02d-abcdef0123456789", i);
-            String promptTag = String.format("TAG_KEY_%02d", i);
-            String mockAnswer = String.format("[ANS_%02d] 专属回答|key=%d|user=%d|payload=chunkA-chunkB-end", i, apiKeyId, userId);
+            String plainKey = String.format("sb-sk-sim-user-%04d-abcdef0123456789", i);
+            String promptTag = String.format("TAG_KEY_%04d", i);
+            String mockAnswer = corpus.isEmpty()
+                    ? String.format("[ANS_%04d] 专属回答|key=%d|user=%d|payload=chunkA-chunkB-end", i, apiKeyId, userId)
+                    : String.format("[CORPUS_USER#%04d|key=%d] %s", i, apiKeyId, corpus.get((i - 1) % corpus.size()));
             boolean stream = (i % 2 == 0);
-            long ttftMs = 10L + (i % 5) * 10L;
-            long chunkMs = stream ? 5L : 0L;
-            long promptTok = 100L + i * 10L;
+            long ttftMs = corpus.isEmpty() ? (10L + (i % 5) * 10L) : (5L + (i % 4) * 5L);
+            long chunkMs = stream ? (corpus.isEmpty() ? 5L : 2L) : 0L;
+            long promptTok = 100L + (i % 20) * 10L;
             long cachedTok = (i % 3 == 0) ? 40L : 0L;
-            long compTok = 20L + i * 5L;
+            long compTok = corpus.isEmpty() ? (20L + i * 5L) : Math.max(10L, mockAnswer.length() / 3L);
 
             UserKeyProfile p = new UserKeyProfile(
                     userId, apiKeyId, plainKey, promptTag, mockAnswer, stream,
@@ -634,7 +654,7 @@ class ApiKeyDualMockSimulationTest {
             profiles.add(p);
             byPromptTag.put(promptTag, p);
             keyMap.put(ChatAdmissionService.sha256Hex(plainKey),
-                    new KeyIdentity(apiKeyId, userId, 1L, "sb-sk-sim..." + String.format("%02d", i), "active", "active"));
+                    new KeyIdentity(apiKeyId, userId, 1L, "sb-sk-sim..." + String.format("%04d", i), "active", "active"));
             userMap.putIfAbsent(userId, new UserIdentity(
                     userId, "sim_user_" + userId, 1L, "group-a", "active",
                     new BigDecimal("100.000000"), "5h", winStart, BigDecimal.ZERO
@@ -642,15 +662,16 @@ class ApiKeyDualMockSimulationTest {
         }
 
         List<String> upstreamKeys = List.of("sk-up-pool-a", "sk-up-pool-b", "sk-up-pool-c", "sk-up-pool-d");
+        long capConc = Math.max(50L, userKeyCount * 2L);
         ModelPolicy model = new ModelPolicy(
                 10L, "gpt-4.1", 100L, "mock-provider", upstreamBaseUrl, true,
-                "upstream-gpt-4.1", 50L, 6000L, 1_000_000L, 256L, 30L, 10L, 10L,
+                "upstream-gpt-4.1", capConc, capConc * 200L, capConc * 50_000L, 4096L, 30L, 20L, 10L,
                 new BigDecimal("3.0"), new BigDecimal("0.3"), new BigDecimal("15.0"),
                 "active", upstreamKeys
         );
         GroupModelPolicy gmA = new GroupModelPolicy(
                 1001L, 1L, "group-a", 10L, "gpt-4.1",
-                new BigDecimal("100"), 10L, 20L, 50L, 6000L, 1_000_000L
+                new BigDecimal("100"), 20L, 40L, capConc, capConc * 200L, capConc * 50_000L
         );
         GatewayConfigSnapshot snap = new GatewayConfigSnapshot(
                 keyMap, userMap,
@@ -662,7 +683,7 @@ class ApiKeyDualMockSimulationTest {
                 Map.of("service_qps_limit", "5000"),
                 new BigDecimal("5000"),
                 "",
-                30L, 10L, 100L, 60L, 10L, "fp-sim-16", 1L
+                30L, 10L, 100L, 60L, 10L, "fp-sim-" + userKeyCount, 1L
         );
         when(snapshotStore.get()).thenReturn(snap);
 
@@ -694,12 +715,13 @@ class ApiKeyDualMockSimulationTest {
         ChatAdmissionService admissionService = createAdmissionService();
         MockMvc mvc = buildMvc(admissionService);
 
-        // Fire 32 concurrent requests (2 per fabricated user key)
-        ExecutorService clientPool = Executors.newFixedThreadPool(16);
+        int rounds = (userKeyCount <= 40) ? 2 : 1;
+        int expectedTotal = userKeyCount * rounds;
+        ExecutorService clientPool = Executors.newFixedThreadPool(Math.min(24, userKeyCount));
         CountDownLatch startGate = new CountDownLatch(1);
         List<CompletableFuture<Void>> futures = new ArrayList<>();
         try {
-            for (int round = 0; round < 2; round++) {
+            for (int round = 0; round < rounds; round++) {
                 for (UserKeyProfile p : profiles) {
                     futures.add(CompletableFuture.runAsync(() -> {
                         try {
@@ -712,7 +734,7 @@ class ApiKeyDualMockSimulationTest {
                                             .content(body))
                                     .andExpect(request().asyncStarted())
                                     .andReturn();
-                            asyncRes.getAsyncResult(10_000L);
+                            asyncRes.getAsyncResult(15_000L);
                             MvcResult done = mvc.perform(asyncDispatch(asyncRes))
                                     .andExpect(status().isOk())
                                     .andReturn();
@@ -729,25 +751,26 @@ class ApiKeyDualMockSimulationTest {
                 }
             }
             startGate.countDown();
+            long waitSec = Math.max(25L, expectedTotal);
             for (CompletableFuture<Void> f : futures) {
-                f.get(20, TimeUnit.SECONDS);
+                f.get(waitSec, TimeUnit.SECONDS);
             }
         } finally {
             clientPool.shutdownNow();
         }
 
-        // Wait until all 32 async UsageRecordRow entries are recorded & verify exact per-key attribution
-        waitUntil(() -> recordedUsageRows.size() == 32, 3000L);
+        // Wait until all async UsageRecordRow entries are recorded & verify exact per-key attribution
+        waitUntil(() -> recordedUsageRows.size() == expectedTotal, 5000L);
         Map<Long, List<UsageRecordRow>> byKeyId = new HashMap<>();
         for (UsageRecordRow row : recordedUsageRows) {
             assertEquals("direct_allow", row.getDisposition());
             byKeyId.computeIfAbsent(row.getApiKeyId(), k -> new ArrayList<>()).add(row);
         }
-        assertEquals(16, byKeyId.size());
+        assertEquals(userKeyCount, byKeyId.size());
         for (UserKeyProfile p : profiles) {
             List<UsageRecordRow> rows = byKeyId.get(p.apiKeyId());
             assertNotNull(rows, "Missing usage records for apiKeyId=" + p.apiKeyId());
-            assertEquals(2, rows.size(), "Expected 2 usage records for apiKeyId=" + p.apiKeyId());
+            assertEquals(rounds, rows.size(), "Expected " + rounds + " usage records for apiKeyId=" + p.apiKeyId());
             for (UsageRecordRow r : rows) {
                 assertEquals(p.userId(), r.getUserId());
                 assertEquals(p.promptTokens(), r.getInputTokens());
@@ -784,12 +807,9 @@ class ApiKeyDualMockSimulationTest {
         exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=UTF-8");
         exchange.sendResponseHeaders(200, 0);
         try (OutputStream os = exchange.getResponseBody()) {
-            // Split into 4 chunks to thoroughly test multi-chunk FIFO reassembly
-            int len = fullText.length();
-            int step = Math.max(1, (len + 3) / 4);
-            for (int start = 0; start < len; start += step) {
-                int end = Math.min(len, start + step);
-                String piece = objectMapper.writeValueAsString(fullText.substring(start, end));
+            int targetChunks = fullText.length() > 300 ? 8 : 4;
+            for (String part : MockCorpusLoader.splitSurrogateSafeChunks(fullText, targetChunks)) {
+                String piece = objectMapper.writeValueAsString(part);
                 String chunk = "data: {\"id\":\"chatcmpl-sse\",\"choices\":[{\"index\":0,\"delta\":{\"content\":"
                         + piece + "}}]}\n\n";
                 os.write(chunk.getBytes(StandardCharsets.UTF_8));

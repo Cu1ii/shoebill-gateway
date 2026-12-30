@@ -79,3 +79,9 @@ buildNumber.properties
 *.ear
 hs_err_pid*
 replay_pid*
+
+# Local simulation corpus (extracted from personal chat logs — never commit)
+local-corpus/
+**/local-corpus/
+codex_replies*.jsonl
+
