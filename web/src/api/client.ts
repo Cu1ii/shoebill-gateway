@@ -1,0 +1,313 @@
+import type {
+  ApiErrorResponse,
+  ApiKeyItem,
+  CreateKeyResponse,
+  DashboardLiveResponse,
+  GatewaySettings,
+  GroupModelAllocation,
+  ModelConfig,
+  Provider,
+  ProviderKey,
+  QuotaPeriod,
+  ResourceStatus,
+  UpsertGroupModelItem,
+  UsageRecordsPage,
+  UsageRecordsQuery,
+  UserGroup,
+  UserItem,
+} from '@/api/types';
+import { MockApiError, mockStore } from '@/mock/store';
+
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+export const ADMIN_TOKEN_STORAGE_KEY = 'sb-admin-token';
+
+export class GatewayClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+type AuthRequiredListener = () => void;
+type ServiceUnavailableListener = (message: string) => void;
+
+const authListeners = new Set<AuthRequiredListener>();
+const unavailableListeners = new Set<ServiceUnavailableListener>();
+
+export function onAuthRequired(fn: AuthRequiredListener): () => void {
+  authListeners.add(fn);
+  return () => authListeners.delete(fn);
+}
+
+export function onServiceUnavailable(fn: ServiceUnavailableListener): () => void {
+  unavailableListeners.add(fn);
+  return () => unavailableListeners.delete(fn);
+}
+
+export function getStoredAdminToken(): string {
+  try {
+    return localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredAdminToken(token: string): void {
+  try {
+    if (token.trim()) {
+      localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token.trim());
+    } else {
+      localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function runMock<T>(fn: () => T): Promise<T> {
+  await new Promise((r) => setTimeout(r, 40));
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof MockApiError) {
+      if (err.status === 401 || err.payload.error.code === '100002') {
+        authListeners.forEach((cb) => cb());
+      }
+      if (err.status === 503 || err.payload.error.code === '500001') {
+        unavailableListeners.forEach((cb) => cb('服务暂时不可用，请稍后重试'));
+      }
+      throw new GatewayClientError(err.status, err.payload.error.code, err.payload.error.message);
+    }
+    throw err;
+  }
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const token = getStoredAdminToken();
+  const headers = new Headers(init?.headers ?? {});
+  headers.set('Accept', 'application/json');
+  if (init?.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) {
+    headers.set('X-Admin-Token', token);
+  }
+
+  const resp = await fetch(url, { ...init, headers });
+  if (!resp.ok) {
+    let code = String(resp.status);
+    let message = '请求失败';
+    try {
+      const data = (await resp.json()) as Partial<ApiErrorResponse>;
+      if (data.error) {
+        code = data.error.code !== undefined ? String(data.error.code) : code;
+        message = data.error.message ?? message;
+      }
+    } catch {
+      // ignore non-json error body
+    }
+    if (resp.status === 401 || code === '100002') {
+      authListeners.forEach((cb) => cb());
+    }
+    if (resp.status === 503 || code === '500001') {
+      message = '服务暂时不可用，请稍后重试';
+      unavailableListeners.forEach((cb) => cb(message));
+    }
+    throw new GatewayClientError(resp.status, code, message);
+  }
+  if (resp.status === 204) {
+    return undefined as T;
+  }
+  return (await resp.json()) as T;
+}
+
+export const gatewayApi = {
+  getDashboardLive(params?: {
+    modelId?: number;
+    groupId?: number;
+    window?: '5m' | '1h' | '6h' | '24h';
+  }): Promise<DashboardLiveResponse> {
+    if (USE_MOCK) {
+      return runMock(() => mockStore.getDashboardLive(params?.modelId, params?.groupId, params?.window));
+    }
+    const qs = new URLSearchParams();
+    if (params?.modelId) qs.set('modelId', String(params.modelId));
+    if (params?.groupId) qs.set('groupId', String(params.groupId));
+    if (params?.window) qs.set('window', params.window);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<DashboardLiveResponse>(`/admin/api/dashboard/live${suffix}`);
+  },
+
+  getRecords(query: UsageRecordsQuery): Promise<UsageRecordsPage> {
+    if (USE_MOCK) {
+      return runMock(() => mockStore.getRecords(query));
+    }
+    const qs = new URLSearchParams();
+    Object.entries(query).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<UsageRecordsPage>(`/admin/api/records${suffix}`);
+  },
+
+  getGroups(): Promise<UserGroup[]> {
+    if (USE_MOCK) return runMock(() => mockStore.getGroups());
+    return requestJson<UserGroup[]>('/admin/api/groups');
+  },
+
+  createGroup(input: { name: string; defaultUserQueueLimit: number }): Promise<UserGroup> {
+    if (USE_MOCK) return runMock(() => mockStore.createGroup(input));
+    return requestJson<UserGroup>('/admin/api/groups', { method: 'POST', body: JSON.stringify(input) });
+  },
+
+  updateGroup(id: number, input: { name: string; defaultUserQueueLimit: number }): Promise<UserGroup> {
+    if (USE_MOCK) return runMock(() => mockStore.updateGroup(id, input));
+    return requestJson<UserGroup>(`/admin/api/groups/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+  },
+
+  deleteGroup(id: number): Promise<void> {
+    if (USE_MOCK) return runMock(() => mockStore.deleteGroup(id));
+    return requestJson<void>(`/admin/api/groups/${id}`, { method: 'DELETE' });
+  },
+
+  getGroupModels(modelId?: number): Promise<GroupModelAllocation[]> {
+    if (USE_MOCK) return runMock(() => mockStore.getGroupModels(modelId));
+    const qs = modelId ? `?modelId=${modelId}` : '';
+    return requestJson<GroupModelAllocation[]>(`/admin/api/group-models${qs}`);
+  },
+
+  saveModelAllocations(modelId: number, items: UpsertGroupModelItem[]): Promise<GroupModelAllocation[]> {
+    if (USE_MOCK) return runMock(() => mockStore.saveModelAllocations(modelId, items));
+    return requestJson<GroupModelAllocation[]>('/admin/api/group-models', {
+      method: 'PUT',
+      body: JSON.stringify({ modelId, items }),
+    });
+  },
+
+  getProviders(): Promise<Provider[]> {
+    if (USE_MOCK) return runMock(() => mockStore.getProviders());
+    return requestJson<Provider[]>('/admin/api/providers');
+  },
+
+  createProvider(input: { name: string; baseUrl: string; supportsCancel: boolean }): Promise<Provider> {
+    if (USE_MOCK) return runMock(() => mockStore.createProvider(input));
+    return requestJson<Provider>('/admin/api/providers', { method: 'POST', body: JSON.stringify(input) });
+  },
+
+  updateProvider(
+    id: number,
+    input: { name: string; baseUrl: string; supportsCancel: boolean; status: ResourceStatus },
+  ): Promise<Provider> {
+    if (USE_MOCK) return runMock(() => mockStore.updateProvider(id, input));
+    return requestJson<Provider>(`/admin/api/providers/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+  },
+
+  deleteProvider(id: number): Promise<void> {
+    if (USE_MOCK) return runMock(() => mockStore.deleteProvider(id));
+    return requestJson<void>(`/admin/api/providers/${id}`, { method: 'DELETE' });
+  },
+
+  addProviderKey(providerId: number, apiKey: string): Promise<ProviderKey> {
+    if (USE_MOCK) return runMock(() => mockStore.addProviderKey(providerId, apiKey));
+    return requestJson<ProviderKey>(`/admin/api/providers/${providerId}/keys`, {
+      method: 'POST',
+      body: JSON.stringify({ apiKey }),
+    });
+  },
+
+  toggleProviderKeyStatus(keyId: number, status: ResourceStatus): Promise<ProviderKey> {
+    if (USE_MOCK) return runMock(() => mockStore.toggleProviderKeyStatus(keyId, status));
+    return requestJson<ProviderKey>(`/admin/api/provider-keys/${keyId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  deleteProviderKey(keyId: number): Promise<void> {
+    if (USE_MOCK) return runMock(() => mockStore.deleteProviderKey(keyId));
+    return requestJson<void>(`/admin/api/provider-keys/${keyId}`, { method: 'DELETE' });
+  },
+
+  getModels(): Promise<ModelConfig[]> {
+    if (USE_MOCK) return runMock(() => mockStore.getModels());
+    return requestJson<ModelConfig[]>('/admin/api/models');
+  },
+
+  upsertModel(
+    id: number | null,
+    input: Omit<ModelConfig, 'id' | 'providerName' | 'supportsCancel' | 'backoffFactor'>,
+  ): Promise<ModelConfig> {
+    if (USE_MOCK) return runMock(() => mockStore.upsertModel(id, input));
+    if (id === null) {
+      return requestJson<ModelConfig>('/admin/api/models', { method: 'POST', body: JSON.stringify(input) });
+    }
+    return requestJson<ModelConfig>(`/admin/api/models/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+  },
+
+  getUsers(): Promise<UserItem[]> {
+    if (USE_MOCK) return runMock(() => mockStore.getUsers());
+    return requestJson<UserItem[]>('/admin/api/users');
+  },
+
+  createUser(input: {
+    username: string;
+    groupId: number;
+    quotaPeriod: QuotaPeriod;
+    quotaLimit: number | null;
+  }): Promise<UserItem> {
+    if (USE_MOCK) return runMock(() => mockStore.createUser(input));
+    return requestJson<UserItem>('/admin/api/users', { method: 'POST', body: JSON.stringify(input) });
+  },
+
+  updateUser(
+    id: number,
+    input: {
+      groupId: number;
+      status: ResourceStatus;
+      quotaPeriod: QuotaPeriod;
+      quotaLimit: number | null;
+      resetWindow?: boolean;
+    },
+  ): Promise<UserItem> {
+    if (USE_MOCK) return runMock(() => mockStore.updateUser(id, input));
+    return requestJson<UserItem>(`/admin/api/users/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+  },
+
+  createApiKey(userId: number, name: string): Promise<CreateKeyResponse> {
+    if (USE_MOCK) return runMock(() => mockStore.createApiKey(userId, name));
+    return requestJson<CreateKeyResponse>('/admin/api/keys', {
+      method: 'POST',
+      body: JSON.stringify({ userId, name }),
+    });
+  },
+
+  updateApiKeyStatus(keyId: number, status: 'active' | 'disabled'): Promise<ApiKeyItem> {
+    if (USE_MOCK) return runMock(() => mockStore.updateApiKeyStatus(keyId, status));
+    return requestJson<ApiKeyItem>(`/admin/api/keys/${keyId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  deleteApiKey(keyId: number): Promise<void> {
+    if (USE_MOCK) return runMock(() => mockStore.deleteApiKey(keyId));
+    return requestJson<void>(`/admin/api/keys/${keyId}`, { method: 'DELETE' });
+  },
+
+  getSettings(): Promise<GatewaySettings> {
+    if (USE_MOCK) return runMock(() => mockStore.getSettings());
+    return requestJson<GatewaySettings>('/admin/api/settings');
+  },
+
+  updateSettings(patch: Partial<GatewaySettings>): Promise<GatewaySettings> {
+    if (USE_MOCK) return runMock(() => mockStore.updateSettings(patch));
+    return requestJson<GatewaySettings>('/admin/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+  },
+};

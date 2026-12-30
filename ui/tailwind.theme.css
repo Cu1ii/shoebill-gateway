@@ -1,0 +1,153 @@
+/* ==========================================================================
+   Shoebill Gateway UI — Tailwind CSS v4 Build-Time Theme Bridge
+   Intended for web/src/index.css (Vite + @tailwindcss/vite).
+   Do NOT @import this file inside ui/shoebill-ui.css or zero-build ui/index.html.
+   ========================================================================== */
+
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  /* Surfaces */
+  --color-canvas: var(--sb-bg-canvas);
+  --color-surface: var(--sb-bg-surface);
+  --color-subtle: var(--sb-bg-subtle);
+  --color-hover: var(--sb-bg-hover);
+  --color-sidebar: var(--sb-bg-sidebar);
+  --color-header: var(--sb-bg-header);
+  --color-elevated: var(--sb-bg-elevated);
+  --color-tooltip: var(--sb-bg-tooltip);
+  --color-ring-offset: var(--sb-ring-offset);
+
+  /* Borders */
+  --color-border-subtle: var(--sb-border-subtle);
+  --color-border: var(--sb-border-default);
+  --color-border-strong: var(--sb-border-strong);
+
+  /* Text / Ink */
+  --color-ink: var(--sb-text-primary);
+  --color-ink-secondary: var(--sb-text-secondary);
+  --color-ink-muted: var(--sb-text-muted);
+  --color-ink-inverse: var(--sb-text-inverse);
+
+  /* Brand Accent */
+  --color-accent: var(--sb-accent);
+  --color-accent-hover: var(--sb-accent-hover);
+  --color-accent-soft: var(--sb-accent-soft);
+  --color-accent-border: var(--sb-accent-border);
+
+  /* Semantic Status 1: Success */
+  --color-success: var(--sb-success);
+  --color-success-soft: var(--sb-success-soft);
+  --color-success-border: var(--sb-success-border);
+  --color-success-text: var(--sb-success-text);
+
+  /* Semantic Status 2: Queued */
+  --color-queued: var(--sb-queued);
+  --color-queued-soft: var(--sb-queued-soft);
+  --color-queued-border: var(--sb-queued-border);
+  --color-queued-text: var(--sb-queued-text);
+
+  /* Semantic Status 3: Warning */
+  --color-warning: var(--sb-warning);
+  --color-warning-soft: var(--sb-warning-soft);
+  --color-warning-border: var(--sb-warning-border);
+  --color-warning-text: var(--sb-warning-text);
+
+  /* Semantic Status 4: Danger */
+  --color-danger: var(--sb-danger);
+  --color-danger-soft: var(--sb-danger-soft);
+  --color-danger-border: var(--sb-danger-border);
+  --color-danger-text: var(--sb-danger-text);
+
+  /* Semantic Status 5: Quota (Token pool hard gate, strictly separated from rate-limit) */
+  --color-quota: var(--sb-quota);
+  --color-quota-soft: var(--sb-quota-soft);
+  --color-quota-border: var(--sb-quota-border);
+  --color-quota-text: var(--sb-quota-text);
+
+  /* Semantic Status 6: Neutral */
+  --color-neutral: var(--sb-neutral);
+  --color-neutral-soft: var(--sb-neutral-soft);
+  --color-neutral-border: var(--sb-neutral-border);
+  --color-neutral-text: var(--sb-neutral-text);
+
+  /* Chart / User Group Series Colors */
+  --color-series-1: var(--sb-series-1);
+  --color-series-2: var(--sb-series-2);
+  --color-series-3: var(--sb-series-3);
+  --color-series-4: var(--sb-series-4);
+  --color-series-5: var(--sb-series-5);
+  --color-series-6: var(--sb-series-6);
+
+  /* Overlay */
+  --color-backdrop: var(--sb-backdrop);
+
+  /* Typography */
+  --font-sans: var(--sb-font-sans);
+  --font-mono: var(--sb-font-mono);
+
+  --text-2xs: var(--sb-text-2xs);
+  --text-xs: var(--sb-text-xs);
+  --text-sm: var(--sb-text-sm);
+  --text-base: var(--sb-text-base);
+  --text-md: var(--sb-text-md);
+  --text-lg: var(--sb-text-lg);
+  --text-xl: var(--sb-text-xl);
+  --text-2xl: var(--sb-text-2xl);
+
+  /* Radii */
+  --radius-xs: var(--sb-radius-xs);
+  --radius-sm: var(--sb-radius-sm);
+  --radius-md: var(--sb-radius-md);
+  --radius-lg: var(--sb-radius-lg);
+  --radius-pill: var(--sb-radius-pill);
+
+  /* Shadows */
+  --shadow-sm: var(--sb-shadow-sm);
+  --shadow-popover: var(--sb-shadow-popover);
+  --shadow-modal: var(--sb-shadow-modal);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--sb-bg-canvas);
+    color: var(--sb-text-primary);
+    font-family: var(--sb-font-sans);
+    font-size: var(--sb-text-base);
+    line-height: var(--sb-lh-base);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    border-color: var(--sb-border-default);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sb-accent);
+    outline-offset: 2px;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer utilities {
+  .sb-tabular-mono {
+    font-family: var(--sb-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bg-hatch-warning {
+    background-image: var(--sb-hatch-warning);
+  }
+
+  .bg-hatch-unalloc {
+    background-image: var(--sb-hatch-unalloc);
+  }
+}

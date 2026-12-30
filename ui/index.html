@@ -1,0 +1,2454 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shoebill Gateway · 管理后台与限流大盘</title>
+  <link rel="stylesheet" href="./shoebill-ui.css">
+  <style>
+    /* 展厅辅助私有样式（不重复定义 primitives.css 已提供的 .sb-kv-*） */
+    .sb-swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: var(--sb-space-3);
+    }
+    .sb-swatch-card {
+      background: var(--sb-bg-surface);
+      border: 1px solid var(--sb-border-default);
+      border-radius: var(--sb-radius-md);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .sb-swatch-card__chip {
+      height: 46px;
+      border-bottom: 1px solid var(--sb-border-subtle);
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 6px 8px;
+      font-family: var(--sb-font-mono);
+      font-size: 11px;
+    }
+    .sb-swatch-card__chip--split {
+      padding: 0;
+      display: grid;
+      grid-template-columns: 60% 40%;
+      align-items: stretch;
+    }
+    .sb-swatch-card__chip--split > span {
+      display: flex;
+      align-items: flex-end;
+      padding: 6px 8px;
+      font-family: var(--sb-font-mono);
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .sb-swatch-card__chip--split > span:last-child {
+      justify-content: flex-end;
+    }
+    .sb-swatch-card__meta {
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .sb-swatch-card__name {
+      font-size: var(--sb-text-xs);
+      font-weight: 600;
+    }
+    .sb-swatch-card__var {
+      font-family: var(--sb-font-mono);
+      font-size: 11px;
+      color: var(--sb-text-muted);
+      word-break: break-all;
+    }
+    .sb-preview-well {
+      padding: var(--sb-space-4);
+      border: 1px dashed var(--sb-border-default);
+      border-radius: var(--sb-radius-md);
+      background: var(--sb-bg-canvas);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--sb-space-3);
+    }
+    .sb-preview-well--col {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .sb-mini-chart {
+      width: 100%;
+      height: 250px;
+      display: block;
+    }
+    .sb-grafana__subhead {
+      display: flex;
+      align-items: center;
+      gap: var(--sb-space-2);
+      padding: 7px var(--sb-space-4);
+      border-bottom: 1px solid var(--sb-border-subtle);
+      background: var(--sb-bg-surface);
+      font-family: var(--sb-font-mono);
+      font-size: var(--sb-text-2xs);
+      color: var(--sb-text-muted);
+      min-width: 0;
+    }
+    .sb-grafana__url-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1;
+      color: var(--sb-text-secondary);
+    }
+    .sb-kpi-breakdown {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-top: var(--sb-space-2);
+      border-top: 1px solid var(--sb-border-subtle);
+      font-size: var(--sb-text-2xs);
+      color: var(--sb-text-secondary);
+    }
+    .sb-kpi-breakdown__row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sb-space-2);
+    }
+    .sb-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--sb-space-4);
+    }
+    .sb-form-grid--full {
+      grid-column: 1 / -1;
+    }
+    .sb-code-block {
+      margin: 0;
+      padding: var(--sb-space-3) var(--sb-space-4);
+      border-radius: var(--sb-radius-md);
+      border: 1px solid var(--sb-border-default);
+      background: var(--sb-bg-subtle);
+      font-family: var(--sb-font-mono);
+      font-size: var(--sb-text-xs);
+      line-height: 1.6;
+      color: var(--sb-text-primary);
+      overflow-x: auto;
+      white-space: pre;
+    }
+    .sb-cell-sub {
+      display: block;
+      margin-top: 3px;
+      font-size: var(--sb-text-2xs);
+      color: var(--sb-text-muted);
+    }
+    .sb-row-wrap-top {
+      display: flex;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    @media (max-width: 640px) {
+      .sb-form-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="sb-shell sb-shell--topnav">
+    <!-- ======================================================================
+         TopNav — Vercel / Cloudflare Ops Console 风格主导航
+         ====================================================================== -->
+    <header class="sb-topnav">
+      <div class="sb-topnav__inner">
+        <div class="sb-topnav__left">
+          <a class="sb-topnav__brand" href="#" data-sb-view-target="dashboard" data-sb-view-title="限流大盘" aria-label="返回限流大盘">
+            <span class="sb-brand__mark" aria-hidden="true">
+              <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 6.5c2.5-2 6.5-2 9.2.4l5.3 2.6-5.1 1.4c-.8 3.2-3.4 5.6-6.8 5.6H5.5"/>
+                <path d="M8 10.5h.01M7.5 16.5v3M11 16.5v3"/>
+              </svg>
+            </span>
+            <span class="sb-topnav__brand-name">Shoebill Gateway</span>
+            <span class="sb-topnav__brand-ver">v0.2</span>
+          </a>
+          <nav class="sb-topnav__nav" aria-label="主导航">
+            <button type="button" class="sb-topnav__item is-active" data-sb-view-target="dashboard" data-sb-view-title="限流大盘" aria-current="page">限流大盘</button>
+            <button type="button" class="sb-topnav__item" data-sb-view-target="records" data-sb-view-title="使用记录" aria-current="false">使用记录</button>
+            <button type="button" class="sb-topnav__item" data-sb-view-target="groups" data-sb-view-title="用户组与容量" aria-current="false">用户组与容量</button>
+            <button type="button" class="sb-topnav__item" data-sb-view-target="providers" data-sb-view-title="供应商与模型" aria-current="false">供应商与模型</button>
+            <button type="button" class="sb-topnav__item" data-sb-view-target="users-keys" data-sb-view-title="用户 / Key / 额度" aria-current="false">用户 / Key / 额度</button>
+            <button type="button" class="sb-topnav__item" data-sb-view-target="settings" data-sb-view-title="系统设置" aria-current="false">系统设置</button>
+          </nav>
+        </div>
+        <div class="sb-topnav__utils">
+          <button type="button" class="sb-topnav__util-btn" data-sb-view-target="design-system" data-sb-view-title="组件库规范" aria-current="false">
+            <svg class="sb-icon sb-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+            </svg>
+            组件库
+          </button>
+          <button type="button" class="sb-auth-pill" data-sb-auth-pill data-sb-modal-open="modal-admin-token" title="配置 ADMIN_TOKEN">
+            <span class="sb-dot sb-dot--neutral"></span><span data-sb-auth-label>内网免登</span>
+          </button>
+          <span class="sb-topnav__divider" aria-hidden="true"></span>
+          <div class="sb-segmented" role="group" aria-label="主题切换">
+            <button type="button" class="sb-segmented__item is-active" data-sb-theme-set="light" aria-pressed="true">浅色</button>
+            <button type="button" class="sb-segmented__item" data-sb-theme-set="dark" aria-pressed="false">深色</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ======================================================================
+         Main Content
+         ====================================================================== -->
+    <main class="sb-main">
+
+      <!-- ====================================================================
+           View 1: dashboard（限流大盘 — 默认显示）
+           ==================================================================== -->
+      <section class="sb-stack sb-stack--lg" data-sb-view="dashboard">
+        <div class="sb-page-header">
+          <div>
+            <h1 class="sb-page-header__title">限流大盘</h1>
+            <p class="sb-page-header__desc">实时并发 / 排队 / 成功率 / 额度隔离统计，数据源 Redis + Prometheus + Grafana；多实例并发读 Redis ZSET，排队快照聚合自 shoebill:inst_queue:*（5s TTL）。</p>
+          </div>
+          <div class="sb-page-header__actions">
+            <div class="sb-poll-pill">
+              <span class="sb-dot sb-dot--success sb-dot--pulse"></span>
+              <span class="sb-poll-pill__status" data-sb-poll-status>5s 实时</span>
+              <span class="sb-poll-pill__time" data-sb-poll-time>00:00:00</span>
+              <button type="button" class="sb-poll-pill__btn" data-sb-poll-toggle title="暂停 5s 轮询" aria-label="暂停 5s 轮询" aria-pressed="false">❚❚</button>
+              <button type="button" class="sb-poll-pill__btn" data-sb-poll-refresh title="立即刷新" aria-label="立即刷新">
+                <svg class="sb-icon sb-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              </button>
+            </div>
+            <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm" data-sb-poll-refresh>
+              <svg class="sb-icon sb-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              立即刷新
+            </button>
+            <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm" data-sb-degrade-action="hit-429" data-sb-degrade-target="gauge-claude">
+              <svg class="sb-icon sb-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+              模拟上游 429
+            </button>
+          </div>
+        </div>
+
+        <!-- 全局筛选栏 -->
+        <div class="sb-filter-bar" aria-label="大盘筛选条件">
+          <div class="sb-filter-bar__controls">
+            <label class="sb-row sb-row--sm sb-text-xs sb-text-secondary">
+              <span>模型</span>
+              <select class="sb-select sb-select--sm" aria-label="模型筛选">
+                <option selected>全部模型</option>
+                <option>claude-3.7-sonnet</option>
+                <option>gpt-4.1</option>
+                <option>deepseek-r1</option>
+              </select>
+            </label>
+            <label class="sb-row sb-row--sm sb-text-xs sb-text-secondary">
+              <span>用户组</span>
+              <select class="sb-select sb-select--sm" aria-label="用户组筛选">
+                <option selected>全部用户组</option>
+                <option>核心研发组</option>
+                <option>数据分析组</option>
+                <option>默认组</option>
+              </select>
+            </label>
+            <label class="sb-row sb-row--sm sb-text-xs sb-text-secondary">
+              <span>实例</span>
+              <select class="sb-select sb-select--sm" aria-label="实例筛选">
+                <option selected>全部实例</option>
+                <option>gw-node-01</option>
+                <option>gw-node-02</option>
+              </select>
+            </label>
+            <label class="sb-row sb-row--sm sb-text-xs sb-text-secondary">
+              <span>时间窗</span>
+              <select class="sb-select sb-select--sm" aria-label="时间窗筛选">
+                <option>最近 5m</option>
+                <option selected>最近 1h</option>
+                <option>最近 6h</option>
+                <option>最近 24h</option>
+              </select>
+            </label>
+          </div>
+          <div class="sb-row sb-row--sm sb-text-xs sb-text-muted">
+            <span class="sb-dot sb-dot--success"></span>
+            <span>在线实例 2/2</span>
+            <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">GET /admin/api/dashboard/live</span>
+          </div>
+        </div>
+
+        <!-- 6 张 KPI MetricCard -->
+        <div class="sb-grid sb-grid--6">
+          <div class="sb-metric">
+            <div class="sb-metric__head">
+              <span class="sb-metric__label">总请求量</span>
+              <span class="sb-badge sb-badge--sm sb-badge--outline sb-mono">1h</span>
+            </div>
+            <div class="sb-metric__value">128,450</div>
+            <div class="sb-metric__meta">
+              <span>同比上小时 <strong class="sb-text-primary sb-mono">+12.4%</strong></span>
+              <span class="sb-mono">QPS 35.7</span>
+            </div>
+          </div>
+
+          <div class="sb-metric">
+            <div class="sb-metric__head">
+              <span class="sb-metric__label">
+                PRD 成功率
+                <span class="sb-help-trigger" tabindex="0" data-sb-tooltip="分子分母口径：上游正常完成 ÷ (所有请求 - 额度不足 - 调用方取消 - 401/403/404)。额度不足本身返回 403，集合去重不重复扣减；分母为 0 时显示 —。">?</span>
+              </span>
+              <span class="sb-dot sb-dot--success"></span>
+            </div>
+            <div class="sb-metric__value">99.42%</div>
+            <div class="sb-metric__meta">
+              <span>outcome_class=upstream_ok</span>
+              <span class="sb-mono">SLO ≥ 99.0%</span>
+            </div>
+          </div>
+
+          <div class="sb-metric">
+            <div class="sb-metric__head">
+              <span class="sb-metric__label">触发限流</span>
+              <span class="sb-badge sb-badge--warning sb-badge--sm">不含额度 403</span>
+            </div>
+            <div class="sb-metric__value">1,204</div>
+            <div class="sb-kpi-breakdown">
+              <div class="sb-kpi-breakdown__row"><span>排队后放行</span><span class="sb-mono">642</span></div>
+              <div class="sb-kpi-breakdown__row"><span>排队超时</span><span class="sb-mono">184</span></div>
+              <div class="sb-kpi-breakdown__row"><span>服务层限流</span><span class="sb-mono">96</span></div>
+              <div class="sb-kpi-breakdown__row"><span>单次超 TPM</span><span class="sb-mono">58</span></div>
+              <div class="sb-kpi-breakdown__row"><span>上游 429</span><span class="sb-mono">224</span></div>
+            </div>
+          </div>
+
+          <div class="sb-metric sb-metric--quota">
+            <div class="sb-metric__head">
+              <span class="sb-metric__label" style="color: var(--sb-quota-text);">额度不足 (403)</span>
+              <span class="sb-badge sb-badge--quota sb-badge--sm sb-mono">#100005</span>
+            </div>
+            <div class="sb-metric__value" style="color: var(--sb-quota-text);">316</div>
+            <div class="sb-metric__meta">
+              <span class="sb-mono">insufficient_quota</span>
+              <span>不计限流 · 剔除成功率分母</span>
+            </div>
+            <div class="sb-text-2xs sb-text-muted">美元花费额度独立池（基准 $1.00），不进队列、不触发限流计数。</div>
+          </div>
+
+          <div class="sb-metric">
+            <div class="sb-metric__head">
+              <span class="sb-metric__label">执行时长 P99</span>
+              <span class="sb-badge sb-badge--sm sb-badge--outline sb-mono">histogram</span>
+            </div>
+            <div class="sb-metric__value">18.4s</div>
+            <div class="sb-metric__meta">
+              <span>平均 <strong class="sb-mono sb-text-primary">3.2s</strong></span>
+              <span>P95 <strong class="sb-mono sb-text-primary">11.1s</strong></span>
+            </div>
+            <div class="sb-text-2xs sb-text-muted">超时（504 exec_timeout）：<strong class="sb-mono sb-text-primary">2</strong> 次 · 默认上限 600s</div>
+          </div>
+
+          <div class="sb-metric">
+            <div class="sb-metric__head">
+              <span class="sb-metric__label">周期花费 / 缓存</span>
+              <span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">USD</span>
+            </div>
+            <div class="sb-metric__value">$12.48</div>
+            <div class="sb-metric__meta">
+              <span>缓存命中 <strong class="sb-mono sb-text-primary">41.2%</strong></span>
+              <span class="sb-mono">182,400 tok</span>
+            </div>
+            <div class="sb-text-2xs sb-text-muted">按模型供应商入 / 缓 / 出三档美元单价汇总（DECIMAL(24,6)）。</div>
+          </div>
+        </div>
+
+        <!-- GrafanaPanelFrame 全宽面板 -->
+        <div class="sb-grafana is-loaded">
+          <div class="sb-grafana__head">
+            <div class="sb-grafana__title">
+              <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+              <span>Grafana · Shoebill 请求处置与限流趋势</span>
+              <span class="sb-badge sb-badge--outline sb-mono" data-sb-grafana-theme-pill>theme=light</span>
+            </div>
+            <div class="sb-grafana__meta">
+              <span class="sb-badge sb-badge--success sb-badge--sm"><span class="sb-dot sb-dot--success"></span>匿名只读 Viewer</span>
+              <div class="sb-segmented" role="group" aria-label="Grafana 面板状态演示">
+                <button type="button" class="sb-segmented__item is-active" data-sb-grafana-state="loaded">已加载</button>
+                <button type="button" class="sb-segmented__item" data-sb-grafana-state="loading">加载中</button>
+                <button type="button" class="sb-segmented__item" data-sb-grafana-state="error">连接失败</button>
+              </div>
+            </div>
+          </div>
+          <div class="sb-grafana__subhead">
+            <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">Kiosk URL</span>
+            <span class="sb-grafana__url-text" data-sb-grafana-url-label="http://grafana.internal:3000/d/shoebill-mvp?orgId=1&amp;kiosk&amp;refresh=5s&amp;theme=light">http://grafana.internal:3000/d/shoebill-mvp?orgId=1&amp;kiosk&amp;refresh=5s&amp;theme=light</span>
+          </div>
+          <div class="sb-grafana__body">
+            <div class="sb-grafana__state sb-grafana__state--loaded">
+              <!-- 生产环境：去掉下方 iframe 的 hidden 并挂载 src={grafana_embed_url} 即可原生嵌入；
+                   离线原型不设置 src，避免请求内网地址报错，同时保留 data-sb-grafana-src 供主题参数同步。 -->
+              <iframe class="sb-grafana__iframe" hidden title="Grafana 匿名只读生产嵌入位（离线预览不挂载 src）" data-sb-grafana-src="http://grafana.internal:3000/d/shoebill-mvp?orgId=1&amp;kiosk&amp;refresh=5s&amp;theme=light"></iframe>
+              <div class="sb-row sb-row--between">
+                <div class="sb-row sb-row--sm sb-text-xs">
+                  <span class="sb-row sb-row--sm"><span class="sb-swatch" style="background: var(--sb-success);"></span>直接放行 <strong class="sb-mono">62.8/s</strong></span>
+                  <span class="sb-row sb-row--sm"><span class="sb-swatch" style="background: var(--sb-queued);"></span>排队后放行 <strong class="sb-mono">4.1/s</strong></span>
+                  <span class="sb-row sb-row--sm"><span class="sb-swatch" style="background: var(--sb-danger);"></span>上游 429 <strong class="sb-mono">0.7/s</strong></span>
+                  <span class="sb-row sb-row--sm" style="color: var(--sb-quota-text);"><span class="sb-swatch" style="background: var(--sb-quota);"></span>额度不足 403 <strong class="sb-mono">1.1/s（不计限流）</strong></span>
+                </div>
+                <span class="sb-text-2xs sb-text-muted">最近 1h · rate(shoebill_requests_total[1m]) · 内联 SVG 离线预览</span>
+              </div>
+              <svg class="sb-mini-chart" viewBox="0 0 960 250" role="img" aria-label="多序列请求趋势图：直接放行、排队后放行、上游 429、额度不足 403 紫线">
+                <defs>
+                  <linearGradient id="sb-grafana-direct-fill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" style="stop-color: var(--sb-success); stop-opacity: 0.16;"/>
+                    <stop offset="100%" style="stop-color: var(--sb-success); stop-opacity: 0.0;"/>
+                  </linearGradient>
+                </defs>
+                <!-- 网格与 Y 轴（QPS） -->
+                <g stroke="var(--sb-border-subtle)" stroke-width="1">
+                  <line x1="44" y1="200" x2="944" y2="200"/>
+                  <line x1="44" y1="154" x2="944" y2="154" stroke-dasharray="3 4"/>
+                  <line x1="44" y1="108" x2="944" y2="108" stroke-dasharray="3 4"/>
+                  <line x1="44" y1="62" x2="944" y2="62" stroke-dasharray="3 4"/>
+                  <line x1="44" y1="16" x2="944" y2="16" stroke-dasharray="3 4"/>
+                </g>
+                <g fill="var(--sb-text-muted)" font-size="10" font-family="var(--sb-font-mono)" text-anchor="end">
+                  <text x="36" y="203">0</text>
+                  <text x="36" y="157">20</text>
+                  <text x="36" y="111">40</text>
+                  <text x="36" y="65">60</text>
+                  <text x="36" y="19">80</text>
+                </g>
+                <!-- X 轴时间 -->
+                <g fill="var(--sb-text-muted)" font-size="10" font-family="var(--sb-font-mono)" text-anchor="middle">
+                  <text x="44" y="224">11:30</text>
+                  <text x="224" y="224">11:42</text>
+                  <text x="404" y="224">11:54</text>
+                  <text x="584" y="224">12:06</text>
+                  <text x="764" y="224">12:18</text>
+                  <text x="944" y="224">12:30</text>
+                </g>
+                <!-- 直接放行面积与曲线 -->
+                <path d="M 44 62 C 80 56, 110 66, 140 58 S 200 52, 230 64 S 290 70, 320 88 S 370 98, 400 74 S 460 52, 490 58 S 550 66, 580 54 S 640 48, 670 60 S 730 68, 760 56 S 820 50, 850 58 S 910 62, 944 54 L 944 200 L 44 200 Z" fill="url(#sb-grafana-direct-fill)"/>
+                <path d="M 44 62 C 80 56, 110 66, 140 58 S 200 52, 230 64 S 290 70, 320 88 S 370 98, 400 74 S 460 52, 490 58 S 550 66, 580 54 S 640 48, 670 60 S 730 68, 760 56 S 820 50, 850 58 S 910 62, 944 54" fill="none" stroke="var(--sb-success)" stroke-width="2.4" stroke-linecap="round"/>
+                <!-- 额度不足 403 紫线（独立展示） -->
+                <path d="M 44 166 C 100 162, 150 168, 200 164 S 300 160, 350 168 S 450 170, 500 162 S 580 152, 620 148 S 680 160, 730 166 S 830 162, 880 168 S 920 164, 944 166" fill="none" stroke="var(--sb-quota)" stroke-width="2.2" stroke-linecap="round"/>
+                <!-- 排队后放行 -->
+                <path d="M 44 178 C 90 175, 130 181, 170 177 S 240 172, 280 176 S 320 156, 345 142 S 380 150, 410 170 S 470 180, 510 176 S 580 178, 620 174 S 700 170, 740 162 S 775 150, 800 164 S 860 180, 900 176 S 930 178, 944 174" fill="none" stroke="var(--sb-queued)" stroke-width="2.2" stroke-linecap="round"/>
+                <!-- 上游 429 -->
+                <path d="M 44 193 L 120 191 L 200 194 L 280 192 L 315 189 L 332 160 L 344 98 L 356 132 L 372 175 L 400 191 L 480 193 L 560 190 L 640 193 L 720 191 L 760 185 L 778 152 L 786 118 L 798 144 L 814 181 L 850 193 L 944 192" fill="none" stroke="var(--sb-danger)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <!-- 关键事件标注 -->
+                <circle cx="344" cy="98" r="4.5" fill="var(--sb-danger)" stroke="var(--sb-bg-surface)" stroke-width="2"/>
+                <line x1="344" y1="92" x2="344" y2="76" stroke="var(--sb-danger)" stroke-width="1"/>
+                <text x="350" y="73" fill="var(--sb-danger-text)" font-size="10.5" font-weight="600">上游 429 突增 · 触发 factor ×0.8 降容</text>
+                <circle cx="620" cy="148" r="4" fill="var(--sb-quota)" stroke="var(--sb-bg-surface)" stroke-width="2"/>
+                <line x1="620" y1="143" x2="620" y2="135" stroke="var(--sb-quota)" stroke-width="1"/>
+                <text x="615" y="130" text-anchor="middle" fill="var(--sb-quota-text)" font-size="10.5" font-weight="600">额度不足 403（独立紫线，不计触发限流）</text>
+              </svg>
+            </div>
+            <div class="sb-grafana__state sb-grafana__state--loading">
+              <div class="sb-row sb-row--between">
+                <span class="sb-skeleton" style="width: 220px; height: 18px;"></span>
+                <span class="sb-skeleton" style="width: 120px; height: 18px;"></span>
+              </div>
+              <span class="sb-skeleton" style="width: 100%; height: 190px;"></span>
+              <div class="sb-row sb-row--sm">
+                <span class="sb-skeleton" style="width: 110px;"></span>
+                <span class="sb-skeleton" style="width: 110px;"></span>
+                <span class="sb-skeleton" style="width: 110px;"></span>
+              </div>
+            </div>
+            <div class="sb-grafana__state sb-grafana__state--error">
+              <div class="sb-empty">
+                <div class="sb-empty__icon">
+                  <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+                </div>
+                <div class="sb-empty__title">Grafana 面板加载失败或匿名访问被拒绝</div>
+                <p class="sb-empty__desc">请检查内网 Grafana 匿名只读与嵌入环境变量：GF_AUTH_ANONYMOUS_ENABLED=true、GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer、GF_SECURITY_ALLOW_EMBEDDING=true；并确认系统设置中的 grafana_embed_url 可达且响应头未禁用 frame-ancestors。</p>
+                <span class="sb-text-2xs sb-mono">提示：点击右上角「已加载」切换回离线预览态</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ConcurrencyGauge 交互式降容仪表 -->
+        <div class="sb-gauge" id="gauge-claude" data-sb-degrade-gauge data-sb-configured="80" data-sb-active="38" data-sb-available="80" data-sb-factor="1">
+          <div class="sb-gauge__top">
+            <div class="sb-gauge__model">
+              <span class="sb-card__title sb-mono">claude-3.7-sonnet</span>
+              <span class="sb-badge" data-sb-gauge-status><span class="sb-dot sb-dot--success"></span>正常 100%</span>
+              <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-gauge-factor>factor=1.00</span>
+            </div>
+            <div class="sb-row sb-row--sm">
+              <button type="button" class="sb-btn sb-btn--danger-soft sb-btn--sm" data-sb-degrade-action="hit-429" data-sb-degrade-target="gauge-claude">触发上游 429 (×0.8)</button>
+              <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm" data-sb-degrade-action="recover" data-sb-degrade-target="gauge-claude">恢复 +10%/min</button>
+              <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-sb-degrade-action="reset" data-sb-degrade-target="gauge-claude">重置 100%</button>
+            </div>
+          </div>
+          <div class="sb-row sb-row--between sb-text-xs">
+            <span class="sb-text-secondary">当前可用 vs 配置并发（降容只调并发，不动 RPM/TPM；2s 去重冷却，下限 50%）</span>
+            <strong class="sb-mono sb-text-primary" data-sb-gauge-avail-text>38 占用 / 80 可用（配置 80）</strong>
+          </div>
+          <div class="sb-gauge__track" role="progressbar" aria-label="模型并发占用与可用容量" aria-valuemin="0" aria-valuemax="80">
+            <div class="sb-gauge__active" data-sb-gauge-active-bar style="width: 47.5%;"></div>
+            <div class="sb-gauge__degraded" data-sb-gauge-degraded-bar style="width: 0%;"></div>
+            <div class="sb-gauge__avail-marker" data-sb-gauge-avail-marker style="left: 100%;"></div>
+          </div>
+          <div class="sb-gauge__legend">
+            <div class="sb-row sb-row--sm">
+              <span class="sb-row sb-row--sm"><span class="sb-swatch" style="background: var(--sb-accent);"></span>运行占用 ZSET（38）</span>
+              <span class="sb-row sb-row--sm"><span class="sb-swatch" style="border: 1px solid var(--sb-text-primary); background: transparent;"></span>实时可用上限线</span>
+              <span class="sb-row sb-row--sm"><span class="sb-swatch" style="background: var(--sb-hatch-warning); border: 1px solid var(--sb-warning);"></span>429 降容冻结区</span>
+            </div>
+            <span class="sb-mono sb-text-2xs">Redis shoebill:downscale:m:* · effModel=floor(80×factor) · effGroup=ceil(effModel×pct)</span>
+          </div>
+          <div class="sb-gauge__groups">
+            <div class="sb-gauge__group-item" data-sb-gauge-group-pct="50" data-sb-gauge-group-running="20">
+              <div class="sb-gauge__group-row">
+                <strong>核心研发组</strong>
+                <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">占比 50%</span>
+              </div>
+              <div class="sb-gauge__group-row">
+                <span class="sb-text-muted">运行 / 可用组并发</span>
+                <span class="sb-mono" data-sb-gauge-group-val>20 / 40 (原 40)</span>
+              </div>
+            </div>
+            <div class="sb-gauge__group-item" data-sb-gauge-group-pct="30" data-sb-gauge-group-running="12">
+              <div class="sb-gauge__group-row">
+                <strong>数据分析组</strong>
+                <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">占比 30%</span>
+              </div>
+              <div class="sb-gauge__group-row">
+                <span class="sb-text-muted">运行 / 可用组并发</span>
+                <span class="sb-mono" data-sb-gauge-group-val>12 / 24 (原 24)</span>
+              </div>
+            </div>
+            <div class="sb-gauge__group-item" data-sb-gauge-group-pct="10" data-sb-gauge-group-running="6">
+              <div class="sb-gauge__group-row">
+                <strong>默认组</strong>
+                <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">占比 10%</span>
+              </div>
+              <div class="sb-gauge__group-row">
+                <span class="sb-text-muted">运行 / 可用组并发</span>
+                <span class="sb-mono" data-sb-gauge-group-val>6 / 8 (原 8)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 多实例各用户实时并发与排队表 -->
+        <div class="sb-card">
+          <div class="sb-card__header">
+            <div>
+              <h2 class="sb-card__title">多实例实时并发与排队明细</h2>
+              <p class="sb-card__desc">并发取自 Redis 用户/组租约 ZSET（90s TTL + 30s 心跳续租）；排队由各实例写入 shoebill:inst_queue:{instanceId} 聚合</p>
+            </div>
+            <div class="sb-card__actions">
+              <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">未分配池占比 10% · 硬隔离</span>
+            </div>
+          </div>
+          <div class="sb-card__body sb-card__body--flush">
+            <div class="sb-table-wrap">
+              <table class="sb-table">
+                <thead>
+                  <tr>
+                    <th>用户</th>
+                    <th>用户组</th>
+                    <th>模型</th>
+                    <th>实例</th>
+                    <th>并发 / 排队深度</th>
+                    <th>排队触发状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>张伟</strong><span class="sb-cell-sub sb-mono">uid: 1024 · sb-9f2a••••</span></td>
+                    <td>核心研发组</td>
+                    <td class="sb-mono sb-text-xs">claude-3.7-sonnet</td>
+                    <td><span class="sb-instance-tag">gw-node-01</span></td>
+                    <td>
+                      <div class="sb-queue-cell">
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">并发</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill sb-progress__fill--danger" style="width:100%;"></div></div><span class="sb-mono">20/20</span></div>
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">排队</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill sb-progress__fill--warning" style="width:6%;"></div></div><span class="sb-mono">6/100</span></div>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="sb-reason"><span class="sb-reason__prefix">触</span>user_concurrency_limit</span>
+                      <span class="sb-cell-sub">仅本人单用户满排队，<strong>不阻塞同组其他用户</strong></span>
+                    </td>
+                    <td><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-sb-drawer-open="drawer-record-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>陈晨</strong><span class="sb-cell-sub sb-mono">uid: 1088 · sb-3c71••••</span></td>
+                    <td>核心研发组</td>
+                    <td class="sb-mono sb-text-xs">claude-3.7-sonnet</td>
+                    <td><span class="sb-instance-tag">gw-node-02</span></td>
+                    <td>
+                      <div class="sb-queue-cell">
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">并发</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill" style="width:40%;"></div></div><span class="sb-mono">8/20</span></div>
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">排队</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill sb-progress__fill--queued" style="width:12%;"></div></div><span class="sb-mono">12/100</span></div>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="sb-reason"><span class="sb-reason__prefix">触</span>group_tpm_full</span>
+                      <span class="sb-cell-sub">组 TPM 连续令牌桶回填中 · 预计 1.8s</span>
+                    </td>
+                    <td><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-sb-drawer-open="drawer-record-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>王芳</strong><span class="sb-cell-sub sb-mono">uid: 2031 · sb-7a05••••</span></td>
+                    <td>数据分析组</td>
+                    <td class="sb-mono sb-text-xs">gpt-4.1</td>
+                    <td><span class="sb-instance-tag">gw-node-01</span></td>
+                    <td>
+                      <div class="sb-queue-cell">
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">并发</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill" style="width:85%;"></div></div><span class="sb-mono">17/20</span></div>
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">排队</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill sb-progress__fill--warning" style="width:3%;"></div></div><span class="sb-mono">3/200</span></div>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="sb-badge sb-badge--warning sb-badge--sm">readyHeads 队头预留中</span>
+                      <span class="sb-reason" style="margin-left:4px;"><span class="sb-reason__prefix">触</span>group_rpm_full</span>
+                      <span class="sb-cell-sub">dequeue_acquire 命中唯一第一顺位，原地等待 GCRA</span>
+                    </td>
+                    <td><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-sb-drawer-open="drawer-record-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>赵磊</strong><span class="sb-cell-sub sb-mono">uid: 3015 · sb-55e0••••</span></td>
+                    <td>默认组</td>
+                    <td class="sb-mono sb-text-xs">deepseek-r1</td>
+                    <td><span class="sb-instance-tag">gw-node-02</span></td>
+                    <td>
+                      <div class="sb-queue-cell">
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">并发</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill" style="width:50%;"></div></div><span class="sb-mono">10/20</span></div>
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">排队</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill sb-progress__fill--queued" style="width:2%;"></div></div><span class="sb-mono">2/100</span></div>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="sb-reason"><span class="sb-reason__prefix">触</span>instance_public_queued</span>
+                      <span class="sb-cell-sub">本实例已有公共容量排队者，禁止插队直入</span>
+                    </td>
+                    <td><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-sb-drawer-open="drawer-record-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong>刘洋</strong><span class="sb-cell-sub sb-mono">uid: 1042 · sb-c219••••</span></td>
+                    <td>核心研发组</td>
+                    <td class="sb-mono sb-text-xs">claude-3.7-sonnet</td>
+                    <td><span class="sb-instance-tag">gw-node-02</span></td>
+                    <td>
+                      <div class="sb-queue-cell">
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">并发</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill sb-progress__fill--success" style="width:35%;"></div></div><span class="sb-mono">7/20</span></div>
+                        <div class="sb-queue-cell__row"><span class="sb-queue-cell__label">排队</span><div class="sb-progress sb-progress--sm"><div class="sb-progress__fill" style="width:0%;"></div></div><span class="sb-mono">0/100</span></div>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="sb-badge sb-badge--success sb-badge--sm">直接放行 · 无排队</span>
+                      <span class="sb-cell-sub">同组仅个人排队存在时，余量用户直接 acquire</span>
+                    </td>
+                    <td><button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-sb-drawer-open="drawer-record-detail">详情</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="sb-card__footer">
+            <span>跨实例唤醒：release_and_settle 后 20ms 节流合并发送 SHOEBILL_EVENTS（release:{groupId}:{modelId}）</span>
+            <span class="sb-mono">lease_ttl = 90s · renew = 30s</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           View 2: records（使用记录）
+           ==================================================================== -->
+      <section class="sb-stack sb-stack--lg" data-sb-view="records" hidden>
+        <div class="sb-page-header">
+          <div>
+            <h1 class="sb-page-header__title">使用记录</h1>
+            <p class="sb-page-header__desc">对应 <code>GET /admin/api/records</code> 与 <code>usage_records</code> 表：每次请求最终状态收敛后异步单条 INSERT 落库（优雅停机最多 flush 10s）；展示「处置结果 + 原因/触发标签 + HTTP 状态码」三要素。</p>
+          </div>
+          <div class="sb-page-header__actions">
+            <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">usage_records · utf8mb4</span>
+            <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm">导出 CSV</button>
+          </div>
+        </div>
+
+        <div class="sb-filter-bar" data-sb-records-filter>
+          <div class="sb-filter-bar__controls">
+            <select class="sb-select sb-select--sm" data-sb-filter="disposition" aria-label="处置结果筛选">
+              <option value="">全部处置结果</option>
+              <option value="direct_allow">direct_allow 直接放行</option>
+              <option value="queued_allow">queued_allow 排队后放行</option>
+              <option value="rejected">rejected 拒绝</option>
+              <option value="caller_cancelled">caller_cancelled 调用方取消</option>
+              <option value="exec_timeout">exec_timeout 执行超时</option>
+            </select>
+            <select class="sb-select sb-select--sm" data-sb-filter="reason" aria-label="拒绝原因筛选">
+              <option value="">全部原因</option>
+              <option value="invalid_key">invalid_key</option>
+              <option value="service_rate_limit">service_rate_limit</option>
+              <option value="model_not_found">model_not_found</option>
+              <option value="model_forbidden">model_forbidden</option>
+              <option value="insufficient_quota">insufficient_quota</option>
+              <option value="single_request_over_tpm">single_request_over_tpm</option>
+              <option value="queue_full">queue_full</option>
+              <option value="queue_timeout">queue_timeout</option>
+              <option value="upstream_rate_limit">upstream_rate_limit</option>
+              <option value="upstream_error">upstream_error</option>
+              <option value="redis_unavailable">redis_unavailable</option>
+            </select>
+            <select class="sb-select sb-select--sm" data-sb-filter="group" aria-label="用户组筛选">
+              <option value="">全部用户组</option>
+              <option value="核心研发组">核心研发组</option>
+              <option value="数据分析组">数据分析组</option>
+              <option value="默认组">默认组</option>
+            </select>
+            <select class="sb-select sb-select--sm" data-sb-filter="model" aria-label="模型筛选">
+              <option value="">全部模型</option>
+              <option value="claude-3.7-sonnet">claude-3.7-sonnet</option>
+              <option value="gpt-4.1">gpt-4.1</option>
+              <option value="deepseek-r1">deepseek-r1</option>
+            </select>
+            <select class="sb-select sb-select--sm" data-sb-filter="reasoning" aria-label="推理强度筛选">
+              <option value="">全部推理强度</option>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+              <option value="xhigh">xhigh</option>
+              <option value="__none__">未指定</option>
+            </select>
+            <input type="search" class="sb-input sb-input--sm sb-filter-bar__search" data-sb-filter="search" placeholder="搜索 request_id / 用户名 / Key 前缀 / 模型 / 推理强度" aria-label="关键词搜索">
+            <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-sb-records-reset>重置</button>
+          </div>
+          <div class="sb-row sb-row--sm">
+            <span class="sb-badge sb-badge--accent sb-badge--sm" data-sb-records-count>匹配 15 / 15 条</span>
+            <div class="sb-segmented" role="group" aria-label="表格状态演示">
+              <button type="button" class="sb-segmented__item is-active" data-sb-table-state="data" data-sb-table-target="records-table-state-wrap">数据</button>
+              <button type="button" class="sb-segmented__item" data-sb-table-state="skeleton" data-sb-table-target="records-table-state-wrap">骨架屏</button>
+              <button type="button" class="sb-segmented__item" data-sb-table-state="empty" data-sb-table-target="records-table-state-wrap">空态</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-card">
+          <div id="records-table-state-wrap">
+            <div data-sb-table-view="data">
+              <div class="sb-table-wrap">
+                <table class="sb-table sb-table--dense">
+                  <thead>
+                    <tr>
+                      <th>时间 / request_id</th>
+                      <th>用户 / Key 前缀</th>
+                      <th>用户组</th>
+                      <th>模型</th>
+                      <th>推理强度</th>
+                      <th>实例</th>
+                      <th>处置结果</th>
+                      <th>拒绝原因 / 触发条件</th>
+                      <th class="is-num">HTTP</th>
+                      <th class="is-num">排队耗时</th>
+                      <th class="is-num">Token (入/出)</th>
+                      <th class="is-num">本次花费 (USD)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="direct_allow" data-reason="" data-group="核心研发组" data-model="claude-3.7-sonnet" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:24:18.412<span class="sb-cell-sub">req-7f3a91c2-01</span></td>
+                      <td>张伟<span class="sb-cell-sub sb-mono">sb-9f2a••••</span></td>
+                      <td>核心研发组</td>
+                      <td class="sb-mono">claude-3.7-sonnet</td>
+                      <td><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">high</span></td>
+                      <td><span class="sb-instance-tag">gw-node-01</span></td>
+                      <td><span class="sb-disposition sb-disposition--direct"><span class="sb-dot sb-dot--success"></span>直接放行</span></td>
+                      <td><span class="sb-text-muted">—</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--2xx">200</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">1,240 / 386<span class="sb-cell-sub" style="color: var(--sb-accent);">缓 640</span></td>
+                      <td class="is-num sb-num sb-mono">$0.00778</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="queued_allow" data-reason="" data-group="核心研发组" data-model="claude-3.7-sonnet" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:24:15.083<span class="sb-cell-sub">req-8b14e07d-02</span></td>
+                      <td>陈晨<span class="sb-cell-sub sb-mono">sb-3c71••••</span></td>
+                      <td>核心研发组</td>
+                      <td class="sb-mono">claude-3.7-sonnet</td>
+                      <td><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">medium</span></td>
+                      <td><span class="sb-instance-tag">gw-node-02</span></td>
+                      <td><span class="sb-disposition sb-disposition--queued"><span class="sb-dot sb-dot--queued"></span>排队后放行</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">触</span>group_tpm_full</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--2xx">200</span></td>
+                      <td class="is-num sb-num">1,840 ms</td>
+                      <td class="is-num sb-num">3,020 / 512<span class="sb-cell-sub" style="color: var(--sb-accent);">缓 1,200</span></td>
+                      <td class="is-num sb-num sb-mono">$0.01350</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="insufficient_quota" data-group="默认组" data-model="gpt-4.1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:24:11.627<span class="sb-cell-sub">req-3d90af11-03</span></td>
+                      <td>周敏<span class="sb-cell-sub sb-mono">sb-61d2••••</span></td>
+                      <td>默认组</td>
+                      <td class="sb-mono">gpt-4.1</td>
+                      <td><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">medium</span></td>
+                      <td><span class="sb-instance-tag">gw-node-01</span></td>
+                      <td><span class="sb-disposition sb-disposition--quota"><span class="sb-dot sb-dot--quota"></span>拒绝 · 额度不足</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>insufficient_quota</span><span class="sb-cell-sub" style="color: var(--sb-quota-text);">不计触发限流 · 附 remaining_quota_usd (#100005)</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--403-quota">403</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="model_forbidden" data-group="默认组" data-model="claude-3.7-sonnet" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:24:09.204<span class="sb-cell-sub">req-5e62b8c0-04</span></td>
+                      <td>赵磊<span class="sb-cell-sub sb-mono">sb-55e0••••</span></td>
+                      <td>默认组</td>
+                      <td class="sb-mono">claude-3.7-sonnet</td>
+                      <td><span class="sb-text-muted">—</span></td>
+                      <td><span class="sb-instance-tag">gw-node-02</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>model_forbidden</span><span class="sb-cell-sub">用户组未挂载（error.code #100004，与 #100005 区分）</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--4xx">403</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="single_request_over_tpm" data-group="数据分析组" data-model="deepseek-r1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:24:05.991<span class="sb-cell-sub">req-9c40d3a7-05</span></td>
+                      <td>王芳<span class="sb-cell-sub sb-mono">sb-7a05••••</span></td>
+                      <td>数据分析组</td>
+                      <td class="sb-mono">deepseek-r1</td>
+                      <td><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">xhigh</span></td>
+                      <td><span class="sb-instance-tag">gw-node-01</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>single_request_over_tpm</span><span class="sb-cell-sub">est_tokens &gt; 组整分钟 TPM，永不入队</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--4xx">429</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="queue_full" data-group="核心研发组" data-model="claude-3.7-sonnet" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:23:58.310<span class="sb-cell-sub">req-2f71c9e4-06</span></td>
+                      <td>张伟<span class="sb-cell-sub sb-mono">sb-9f2a••••</span></td>
+                      <td>核心研发组</td>
+                      <td class="sb-mono">claude-3.7-sonnet</td>
+                      <td><span class="sb-text-muted">—</span></td>
+                      <td><span class="sb-instance-tag">gw-node-01</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>queue_full</span><span class="sb-cell-sub">超过 user_queue_limit=100</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--4xx">429</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="queue_timeout" data-group="默认组" data-model="deepseek-r1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:23:52.046<span class="sb-cell-sub">req-6a08b5d9-07</span></td>
+                      <td>赵磊<span class="sb-cell-sub sb-mono">sb-55e0••••</span></td>
+                      <td>默认组</td>
+                      <td class="sb-mono">deepseek-r1</td>
+                      <td><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">high</span></td>
+                      <td><span class="sb-instance-tag">gw-node-02</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">触</span>group_concurrency_full</span><span class="sb-cell-sub">超 max_wait_seconds → reject_reason=queue_timeout</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--4xx">429</span></td>
+                      <td class="is-num sb-num">60,000 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="service_rate_limit" data-group="核心研发组" data-model="gpt-4.1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:23:47.885<span class="sb-cell-sub">req-4e83c1f6-08</span></td>
+                      <td>刘洋<span class="sb-cell-sub sb-mono">sb-c219••••</span></td>
+                      <td>核心研发组</td>
+                      <td class="sb-mono">gpt-4.1</td>
+                      <td><span class="sb-text-muted">—</span></td>
+                      <td><span class="sb-instance-tag">gw-node-02</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>service_rate_limit</span><span class="sb-cell-sub">第一层单机 QPS 超限 · 不入队</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--4xx">429</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="redis_unavailable" data-group="核心研发组" data-model="claude-3.7-sonnet" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:23:40.119<span class="sb-cell-sub">req-1b57e2a8-09</span></td>
+                      <td>陈晨<span class="sb-cell-sub sb-mono">sb-3c71••••</span></td>
+                      <td>核心研发组</td>
+                      <td class="sb-mono">claude-3.7-sonnet</td>
+                      <td><span class="sb-text-muted">—</span></td>
+                      <td><span class="sb-instance-tag">gw-node-01</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>redis_unavailable</span><span class="sb-cell-sub" style="color: var(--sb-danger-text); font-weight:600;">Fail-Closed 防超配 · error.code=500001</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--503">503</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="caller_cancelled" data-reason="" data-group="数据分析组" data-model="gpt-4.1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:23:31.552<span class="sb-cell-sub">req-7d29f4b1-10</span></td>
+                      <td>王芳<span class="sb-cell-sub sb-mono">sb-7a05••••</span></td>
+                      <td>数据分析组</td>
+                      <td class="sb-mono">gpt-4.1</td>
+                      <td><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">low</span></td>
+                      <td><span class="sb-instance-tag">gw-node-01</span></td>
+                      <td><span class="sb-disposition sb-disposition--cancelled"><span class="sb-dot sb-dot--neutral"></span>调用方取消</span></td>
+                      <td><span class="sb-text-muted">—</span><span class="sb-cell-sub">排队中断开 · 零输出免扣额度，从分母剔除</span></td>
+                      <td class="is-num"><span class="sb-http">—</span></td>
+                      <td class="is-num sb-num">2,410 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="exec_timeout" data-reason="" data-group="核心研发组" data-model="deepseek-r1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:21:04.773<span class="sb-cell-sub">req-8f15a6c3-11</span></td>
+                      <td>林涛<span class="sb-cell-sub sb-mono">sb-82b4••••</span></td>
+                      <td>核心研发组</td>
+                      <td class="sb-mono">deepseek-r1</td>
+                      <td><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">xhigh</span></td>
+                      <td><span class="sb-instance-tag">gw-node-02</span></td>
+                      <td><span class="sb-disposition sb-disposition--timeout"><span class="sb-dot sb-dot--warning"></span>执行超时</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">超</span>execution_timeout</span><span class="sb-cell-sub">error.code=execution_timeout · supports_cancel=false 后台续读</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--504">504</span></td>
+                      <td class="is-num sb-num">120 ms</td>
+                      <td class="is-num sb-num">4,800 / 1,024</td>
+                      <td class="is-num sb-num sb-mono">$0.004883</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="upstream_rate_limit" data-group="核心研发组" data-model="claude-3.7-sonnet" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:19:44.208<span class="sb-cell-sub">req-3a64d9e0-12</span></td>
+                      <td>陈晨<span class="sb-cell-sub sb-mono">sb-3c71••••</span></td>
+                      <td>核心研发组</td>
+                      <td class="sb-mono">claude-3.7-sonnet</td>
+                      <td><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">high</span></td>
+                      <td><span class="sb-instance-tag">gw-node-02</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>upstream_rate_limit</span><span class="sb-cell-sub">上游 429 不自动重试 · 触发模型 ×0.8 降容</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--4xx">429</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">2,100 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="upstream_error" data-group="数据分析组" data-model="deepseek-r1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:18:12.904<span class="sb-cell-sub">req-5c92b7f4-13</span></td>
+                      <td>王芳<span class="sb-cell-sub sb-mono">sb-7a05••••</span></td>
+                      <td>数据分析组</td>
+                      <td class="sb-mono">deepseek-r1</td>
+                      <td><span class="sb-text-muted">—</span></td>
+                      <td><span class="sb-instance-tag">gw-node-01</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>upstream_error</span><span class="sb-cell-sub">上游 5xx / 首包前连接失败 · 透传 502</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--5xx">502</span></td>
+                      <td class="is-num sb-num">35 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="invalid_key" data-group="默认组" data-model="gpt-4.1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:17:50.336<span class="sb-cell-sub">req-0e41c8a2-14</span></td>
+                      <td>未知 Key<span class="sb-cell-sub sb-mono">sb-dead••••</span></td>
+                      <td>默认组</td>
+                      <td class="sb-mono">gpt-4.1</td>
+                      <td><span class="sb-text-muted">—</span></td>
+                      <td><span class="sb-instance-tag">gw-node-02</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">鉴</span>invalid_key</span><span class="sb-cell-sub">error.code=invalid_api_key · user_id 可为 NULL</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--4xx">401</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                    <tr class="is-clickable" data-sb-record-row data-disposition="rejected" data-reason="model_not_found" data-group="数据分析组" data-model="gpt-4.1" data-sb-drawer-open="drawer-record-detail">
+                      <td class="sb-mono">12:16:29.517<span class="sb-cell-sub">req-9f28e1b5-15</span></td>
+                      <td>刘洋<span class="sb-cell-sub sb-mono">sb-c219••••</span></td>
+                      <td>数据分析组</td>
+                      <td class="sb-mono">gpt-4.1</td>
+                      <td><span class="sb-text-muted">—</span></td>
+                      <td><span class="sb-instance-tag">gw-node-01</span></td>
+                      <td><span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝</span></td>
+                      <td><span class="sb-reason"><span class="sb-reason__prefix">拒</span>model_not_found</span><span class="sb-cell-sub">目标模型已被管理员停用（不存在或停用 → 404）</span></td>
+                      <td class="is-num"><span class="sb-http sb-http--4xx">404</span></td>
+                      <td class="is-num sb-num">0 ms</td>
+                      <td class="is-num sb-num">0 / 0</td>
+                      <td class="is-num sb-num sb-mono">$0.00</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="sb-alert sb-alert--info" data-sb-records-empty-filter hidden style="margin: var(--sb-space-4);">
+                <div class="sb-alert__content">
+                  <div class="sb-alert__title">当前筛选条件无匹配记录</div>
+                  <div class="sb-alert__desc">请调整处置结果、拒绝原因或关键词组合，或点击「重置」恢复全部记录。</div>
+                </div>
+              </div>
+            </div>
+
+            <div data-sb-table-view="skeleton" hidden>
+              <div class="sb-stack sb-stack--sm" style="padding: var(--sb-space-4);">
+                <span class="sb-skeleton" style="width: 100%; height: 32px;"></span>
+                <span class="sb-skeleton" style="width: 100%; height: 26px;"></span>
+                <span class="sb-skeleton" style="width: 100%; height: 26px;"></span>
+                <span class="sb-skeleton" style="width: 100%; height: 26px;"></span>
+                <span class="sb-skeleton" style="width: 100%; height: 26px;"></span>
+                <span class="sb-skeleton" style="width: 100%; height: 26px;"></span>
+                <span class="sb-skeleton" style="width: 100%; height: 26px;"></span>
+                <span class="sb-skeleton" style="width: 96%; height: 26px;"></span>
+              </div>
+            </div>
+
+            <div data-sb-table-view="empty" hidden>
+              <div class="sb-empty">
+                <div class="sb-empty__icon">
+                  <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M8 15h8"/></svg>
+                </div>
+                <div class="sb-empty__title">所选时间窗内暂无使用记录</div>
+                <p class="sb-empty__desc">usage_records 在请求结束（含后台续读完毕）后异步单条写入；新发起的请求完成结算后将自动出现在此处。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-table-footer">
+            <div class="sb-pagination">
+              <span class="sb-pagination__info">第 1–15 条 · 每页 20 条 · 数据源 usage_records (idx_created_at)</span>
+              <div class="sb-pagination__controls">
+                <button type="button" class="sb-pagination__btn" disabled aria-label="上一页">‹</button>
+                <button type="button" class="sb-pagination__btn is-active" aria-current="page">1</button>
+                <button type="button" class="sb-pagination__btn">2</button>
+                <button type="button" class="sb-pagination__btn">3</button>
+                <button type="button" class="sb-pagination__btn" aria-label="下一页">›</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           View 3: groups（用户组与容量）
+           ==================================================================== -->
+      <section class="sb-stack sb-stack--lg" data-sb-view="groups" hidden>
+        <div class="sb-page-header">
+          <div>
+            <h1 class="sb-page-header__title">用户组与容量</h1>
+            <p class="sb-page-header__desc">对应 <code>CRUD /admin/api/groups</code> &amp; <code>PUT /admin/api/groups/:id/models</code>：组模型权限与容量百分比挂载，MySQL 事务锁表强校验同一模型总占比 <code>&lt;= 100%</code>。</p>
+          </div>
+          <div class="sb-page-header__actions">
+            <button type="button" class="sb-btn sb-btn--primary sb-btn--sm">
+              <svg class="sb-icon sb-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              新建用户组
+            </button>
+          </div>
+        </div>
+
+        <div class="sb-card">
+          <div class="sb-card__header">
+            <div>
+              <h2 class="sb-card__title">用户组列表</h2>
+              <p class="sb-card__desc">users.group_id 未指定时自动落入唯一内置默认组（is_default=1）；新用户默认继承组内已挂载模型权限</p>
+            </div>
+            <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">user_groups</span>
+          </div>
+          <div class="sb-card__body sb-card__body--flush">
+            <div class="sb-table-wrap">
+              <table class="sb-table">
+                <thead>
+                  <tr>
+                    <th>组名</th>
+                    <th class="is-num">成员数</th>
+                    <th>挂载模型数</th>
+                    <th class="is-num">default_user_queue_limit</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <strong>核心研发组</strong>
+                      <span class="sb-cell-sub sb-mono">id: 1 · is_default=0</span>
+                    </td>
+                    <td class="is-num sb-num">48</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <span class="sb-badge sb-badge--sm sb-badge--mono">claude-3.7-sonnet</span>
+                        <span class="sb-badge sb-badge--sm sb-badge--mono">gpt-4.1</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm">3 个模型</span>
+                      </div>
+                    </td>
+                    <td class="is-num sb-num">100</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm">配置挂载</button>
+                        <button type="button" class="sb-btn sb-btn--danger-soft sb-btn--sm">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <strong>数据分析组</strong>
+                      <span class="sb-cell-sub sb-mono">id: 2 · is_default=0</span>
+                    </td>
+                    <td class="is-num sb-num">32</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <span class="sb-badge sb-badge--sm sb-badge--mono">gpt-4.1</span>
+                        <span class="sb-badge sb-badge--sm sb-badge--mono">deepseek-r1</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm">3 个模型</span>
+                      </div>
+                    </td>
+                    <td class="is-num sb-num">200</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm">配置挂载</button>
+                        <button type="button" class="sb-btn sb-btn--danger-soft sb-btn--sm">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <strong>默认组</strong>
+                        <span class="sb-badge sb-badge--neutral sb-badge--sm">内置默认组 · 禁止删除</span>
+                      </div>
+                      <span class="sb-cell-sub sb-mono">id: 3 · is_default=1</span>
+                    </td>
+                    <td class="is-num sb-num">17</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <span class="sb-badge sb-badge--sm sb-badge--mono">deepseek-r1</span>
+                        <span class="sb-badge sb-badge--sm sb-badge--mono">gpt-4.1</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm">2 个模型</span>
+                      </div>
+                    </td>
+                    <td class="is-num sb-num">100</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm">配置挂载</button>
+                        <button type="button" class="sb-btn sb-btn--danger-soft sb-btn--sm" disabled title="内置默认组禁止删除">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- CapacityAllocationBar & Editor：data-sb-alloc-root 挂外层 .sb-card -->
+        <div class="sb-card" data-sb-alloc-root data-sb-total-conc="80" data-sb-total-rpm="1200" data-sb-total-tpm="1000000">
+          <div class="sb-card__header">
+            <div>
+              <div class="sb-row sb-row--sm">
+                <h2 class="sb-card__title">容量百分比分配（CapacityAllocationBar）</h2>
+                <span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">claude-3.7-sonnet</span>
+              </div>
+              <p class="sb-card__desc">当前编辑模型 <code>claude-3.7-sonnet</code>：总并发 80 · 总 RPM 1,200 · 总 TPM 1,000,000；各组独立折算、硬隔离</p>
+            </div>
+            <div class="sb-card__actions">
+              <span class="sb-badge sb-badge--neutral" data-sb-alloc-status>校验通过</span>
+              <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm" data-sb-alloc-unlimited-demo aria-pressed="false">切换总 RPM/TPM 为不限</button>
+            </div>
+          </div>
+          <div class="sb-card__body sb-alloc">
+            <div class="sb-alloc__summary">
+              <div class="sb-alloc__legend">
+                <span class="sb-alloc__legend-item"><span class="sb-swatch" style="background: var(--sb-series-1);"></span>核心研发组</span>
+                <span class="sb-alloc__legend-item"><span class="sb-swatch" style="background: var(--sb-series-2);"></span>数据分析组</span>
+                <span class="sb-alloc__legend-item"><span class="sb-swatch" style="background: var(--sb-series-3);"></span>默认组</span>
+                <span class="sb-alloc__legend-item"><span class="sb-swatch" style="background: var(--sb-hatch-unalloc); border: 1px solid var(--sb-border-strong);"></span>未分配余量</span>
+              </div>
+              <div class="sb-row sb-row--sm sb-text-xs">
+                <span>合计占比 <strong class="sb-mono" data-sb-alloc-sum>90% / 100%</strong></span>
+                <span class="sb-badge sb-badge--outline sb-badge--sm" data-sb-alloc-remain>未分配 10%</span>
+              </div>
+            </div>
+
+            <div class="sb-stacked-bar" aria-label="用户组容量百分比堆叠条">
+              <div class="sb-stacked-bar__seg" data-sb-alloc-seg="core" style="width: 50%; background: var(--sb-series-1);"></div>
+              <div class="sb-stacked-bar__seg" data-sb-alloc-seg="data" style="width: 30%; background: var(--sb-series-2);"></div>
+              <div class="sb-stacked-bar__seg" data-sb-alloc-seg="default" style="width: 10%; background: var(--sb-series-3);"></div>
+            </div>
+
+            <div class="sb-alert sb-alert--danger" data-sb-alloc-alert hidden>
+              <div class="sb-alert__icon">
+                <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 9v5M12 17h.01"/></svg>
+              </div>
+              <div class="sb-alert__content">
+                <div class="sb-alert__title">总占比超过 100%，事务提交将被拒绝</div>
+                <div class="sb-alert__desc">MySQL 行锁校验 SUM(capacity_percent) &gt; 100 时将回滚并返回 400 业务校验错误；请调低至少一个用户组的占比后再保存。</div>
+              </div>
+            </div>
+
+            <div class="sb-alloc__list">
+              <div class="sb-alloc__row" data-sb-alloc-row="core">
+                <div class="sb-alloc__group">
+                  <span class="sb-swatch" style="background: var(--sb-series-1);"></span>
+                  <div>
+                    <strong>核心研发组</strong>
+                    <span class="sb-cell-sub">group_id=1 · 已挂载</span>
+                  </div>
+                </div>
+                <input type="range" class="sb-slider" min="0" max="100" step="1" value="50" data-sb-alloc-slider aria-label="核心研发组容量百分比滑块">
+                <div class="sb-input-group">
+                  <input type="number" class="sb-input" min="0" max="100" value="50" data-sb-alloc-input aria-label="核心研发组容量百分比数值">
+                  <span class="sb-input-addon">%</span>
+                </div>
+                <div class="sb-alloc__derived">
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-conc>并发 40</span>
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-rpm>RPM 600</span>
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-tpm>TPM 500k</span>
+                </div>
+              </div>
+
+              <div class="sb-alloc__row" data-sb-alloc-row="data">
+                <div class="sb-alloc__group">
+                  <span class="sb-swatch" style="background: var(--sb-series-2);"></span>
+                  <div>
+                    <strong>数据分析组</strong>
+                    <span class="sb-cell-sub">group_id=2 · 已挂载</span>
+                  </div>
+                </div>
+                <input type="range" class="sb-slider" min="0" max="100" step="1" value="30" data-sb-alloc-slider aria-label="数据分析组容量百分比滑块">
+                <div class="sb-input-group">
+                  <input type="number" class="sb-input" min="0" max="100" value="30" data-sb-alloc-input aria-label="数据分析组容量百分比数值">
+                  <span class="sb-input-addon">%</span>
+                </div>
+                <div class="sb-alloc__derived">
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-conc>并发 24</span>
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-rpm>RPM 360</span>
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-tpm>TPM 300k</span>
+                </div>
+              </div>
+
+              <div class="sb-alloc__row" data-sb-alloc-row="default">
+                <div class="sb-alloc__group">
+                  <span class="sb-swatch" style="background: var(--sb-series-3);"></span>
+                  <div>
+                    <strong>默认组</strong>
+                    <span class="sb-cell-sub">group_id=3 · 已挂载</span>
+                  </div>
+                </div>
+                <input type="range" class="sb-slider" min="0" max="100" step="1" value="10" data-sb-alloc-slider aria-label="默认组容量百分比滑块">
+                <div class="sb-input-group">
+                  <input type="number" class="sb-input" min="0" max="100" value="10" data-sb-alloc-input aria-label="默认组容量百分比数值">
+                  <span class="sb-input-addon">%</span>
+                </div>
+                <div class="sb-alloc__derived">
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-conc>并发 8</span>
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-rpm>RPM 120</span>
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono" data-sb-derived-tpm>TPM 100k</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sb-alert sb-alert--info">
+              <div class="sb-alert__icon">
+                <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+              </div>
+              <div class="sb-alert__content">
+                <div class="sb-alert__title">事务锁表强校验 · 各组容量硬隔离互不借用</div>
+                <div class="sb-alert__desc">
+                  写入 <code>group_models</code> 时由 Java 在 Redisson <code>RLock</code> 内校验其他组占比确保 <code>total_pct + new_percent &lt;= 100</code>（MySQL 不加行锁），否则返回 400。<br>
+                  折算公式（TechDesign 2.2）：并发 <code>max(1, ceil(totalConc × pct / 100))</code>；RPM/TPM 为 <code>max(1, floor(total × pct / 100))</code>，总量为 <code>NULL</code> 则折算后仍为不限；<strong>0% / 未挂载 = 该组不可调用此模型（403 model_forbidden）</strong>。未分配部分（斜纹）保留为缓冲，不允许其他组超额借用。
+                </div>
+              </div>
+            </div>
+
+            <div class="sb-row sb-row--between">
+              <span class="sb-text-xs sb-text-muted">提示：拖动滑块或将任意组调到 110% 可预览超限校验；点击右上按钮可演示 RPM/TPM「不限」派生徽标。</span>
+              <div class="sb-row sb-row--sm">
+                <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm">还原</button>
+                <button type="button" class="sb-btn sb-btn--primary sb-btn--sm">保存模型挂载</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           View 4: providers（供应商与模型）
+           ==================================================================== -->
+      <section class="sb-stack sb-stack--lg" data-sb-view="providers" hidden>
+        <div class="sb-page-header">
+          <div>
+            <h1 class="sb-page-header__title">供应商与模型</h1>
+            <p class="sb-page-header__desc">对应 <code>CRUD /admin/api/providers</code> &amp; <code>CRUD /admin/api/models</code>：上游协议、取消能力（supports_cancel）、多 Key 轮询池与模型总容量上限配置。</p>
+          </div>
+          <div class="sb-page-header__actions">
+            <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm">新增供应商</button>
+            <button type="button" class="sb-btn sb-btn--primary sb-btn--sm" data-sb-drawer-open="drawer-model-edit">新增模型</button>
+          </div>
+        </div>
+
+        <!-- 上游供应商卡片网格 -->
+        <div class="sb-grid sb-grid--2">
+          <div class="sb-card">
+            <div class="sb-card__header">
+              <div>
+                <div class="sb-row sb-row--sm">
+                  <h2 class="sb-card__title">OpenRouter</h2>
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">openai_compatible</span>
+                  <span class="sb-badge sb-badge--success sb-badge--sm">启用中</span>
+                </div>
+                <p class="sb-card__desc sb-mono">https://openrouter.ai/api/v1 · provider_id=1</p>
+              </div>
+              <div class="sb-card__actions">
+                <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm">编辑</button>
+              </div>
+            </div>
+            <div class="sb-card__body">
+              <div class="sb-row sb-row--between">
+                <span class="sb-text-xs sb-text-secondary">中途取消能力（supports_cancel=1）</span>
+                <span class="sb-cancel-cap sb-cancel-cap--yes">支持中途取消 · 立即释放</span>
+              </div>
+              <p class="sb-text-xs sb-text-muted">调用方断连或执行 504 超时时立即 <code>abort()</code> 断开上游连接，<code>upstream_stopped=true</code> 并同步释放 Redis 并发租约。</p>
+              <div class="sb-stack sb-stack--sm">
+                <div class="sb-row sb-row--between">
+                  <span class="sb-text-xs" style="font-weight: 600;">上游密钥轮询池（provider_keys · Round-Robin）</span>
+                  <span class="sb-text-2xs sb-text-muted">2 可用 / 1 停用 · 内存游标递增</span>
+                </div>
+                <div class="sb-key-pool">
+                  <span class="sb-key-chip"><span class="sb-dot sb-dot--success"></span>sk-or-v1••••7a9f (主)</span>
+                  <span class="sb-key-chip"><span class="sb-dot sb-dot--success"></span>sk-or-v1••••c204 (备1)</span>
+                  <span class="sb-key-chip is-disabled"><span class="sb-dot sb-dot--neutral"></span>sk-or-v1••••88e1 (停用)</span>
+                </div>
+              </div>
+              <div class="sb-row sb-row--between">
+                <span class="sb-text-xs sb-text-muted">挂载模型：claude-3.7-sonnet、gpt-4.1</span>
+                <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm">+ 添加 Key</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-card">
+            <div class="sb-card__header">
+              <div>
+                <div class="sb-row sb-row--sm">
+                  <h2 class="sb-card__title">Internal-DeepSeek</h2>
+                  <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">openai_compatible</span>
+                  <span class="sb-badge sb-badge--success sb-badge--sm">启用中</span>
+                </div>
+                <p class="sb-card__desc sb-mono">http://deepseek.internal:8000/v1 · provider_id=2</p>
+              </div>
+              <div class="sb-card__actions">
+                <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm">编辑</button>
+              </div>
+            </div>
+            <div class="sb-card__body">
+              <div class="sb-row sb-row--between">
+                <span class="sb-text-xs sb-text-secondary">中途取消能力（supports_cancel=0）</span>
+                <span class="sb-cancel-cap sb-cancel-cap--no">不支持取消 · 后台续读 (10m上限)</span>
+              </div>
+              <p class="sb-text-xs sb-text-muted">按 OpenRouter 支持名单预置；断连/超时后 <code>detach</code> 响应流在后台读完并持续统计 token，心跳续租并发，挂 10 分钟硬上限 AbortController。</p>
+              <div class="sb-stack sb-stack--sm">
+                <div class="sb-row sb-row--between">
+                  <span class="sb-text-xs" style="font-weight: 600;">上游密钥轮询池（provider_keys · Round-Robin）</span>
+                  <span class="sb-text-2xs sb-text-muted">2 可用 · 轮询均衡</span>
+                </div>
+                <div class="sb-key-pool">
+                  <span class="sb-key-chip"><span class="sb-dot sb-dot--success"></span>ds-int-key••••1024</span>
+                  <span class="sb-key-chip"><span class="sb-dot sb-dot--success"></span>ds-int-key••••2048</span>
+                </div>
+              </div>
+              <div class="sb-row sb-row--between">
+                <span class="sb-text-xs sb-text-muted">挂载模型：deepseek-r1</span>
+                <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm">+ 添加 Key</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 模型总容量配置表 -->
+        <div class="sb-card">
+          <div class="sb-card__header">
+            <div>
+              <h2 class="sb-card__title">模型总容量配置</h2>
+              <p class="sb-card__desc">models 表总并发 / RPM / TPM 与美元单价（$/1M Tokens）是全局硬顶，再通过 group_models.capacity_percent 切分给各用户组；max_exec_seconds 控制执行超时（默认 600s）</p>
+            </div>
+            <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">models · uk_model_code</span>
+          </div>
+          <div class="sb-card__body sb-card__body--flush">
+            <div class="sb-table-wrap">
+              <table class="sb-table">
+                <thead>
+                  <tr>
+                    <th>model_code / upstream_model</th>
+                    <th>所属供应商</th>
+                    <th class="is-num">total_concurrency</th>
+                    <th>total_rpm / total_tpm</th>
+                    <th class="is-num">单价 ($/1M)</th>
+                    <th class="is-num">max_output_tokens</th>
+                    <th class="is-num">max_exec_seconds</th>
+                    <th class="is-num">max_wait_seconds</th>
+                    <th>状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong class="sb-mono">claude-3.7-sonnet</strong><span class="sb-cell-sub sb-mono">upstream: anthropic/claude-3.7-sonnet</span></td>
+                    <td>OpenRouter</td>
+                    <td class="is-num sb-num">80</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">RPM 1,200</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">TPM 1,000,000</span>
+                      </div>
+                    </td>
+                    <td class="is-num sb-mono">入 $3 · 出 $15<span class="sb-cell-sub" style="color: var(--sb-accent);">缓 $0.3</span></td>
+                    <td class="is-num sb-num">8,192</td>
+                    <td class="is-num sb-num">600</td>
+                    <td class="is-num sb-num">60</td>
+                    <td><span class="sb-badge sb-badge--success sb-badge--sm">启用</span></td>
+                    <td><button type="button" class="sb-btn sb-btn--secondary sb-btn--sm" data-sb-drawer-open="drawer-model-edit">编辑容量</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong class="sb-mono">gpt-4.1</strong><span class="sb-cell-sub sb-mono">upstream: openai/gpt-4.1</span></td>
+                    <td>OpenRouter</td>
+                    <td class="is-num sb-num">60</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <span class="sb-badge sb-badge--neutral sb-badge--sm">RPM 不限</span>
+                        <span class="sb-badge sb-badge--neutral sb-badge--sm">TPM 不限</span>
+                      </div>
+                    </td>
+                    <td class="is-num sb-mono">入 $2 · 出 $8<span class="sb-cell-sub" style="color: var(--sb-accent);">缓 $0.5</span></td>
+                    <td class="is-num sb-num">16,384</td>
+                    <td class="is-num sb-num">600</td>
+                    <td class="is-num sb-num">60</td>
+                    <td><span class="sb-badge sb-badge--success sb-badge--sm">启用</span></td>
+                    <td><button type="button" class="sb-btn sb-btn--secondary sb-btn--sm" data-sb-drawer-open="drawer-model-edit">编辑容量</button></td>
+                  </tr>
+                  <tr>
+                    <td><strong class="sb-mono">deepseek-r1</strong><span class="sb-cell-sub sb-mono">upstream: deepseek-reasoner</span></td>
+                    <td>Internal-DeepSeek</td>
+                    <td class="is-num sb-num">40</td>
+                    <td>
+                      <div class="sb-row sb-row--sm">
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">RPM 600</span>
+                        <span class="sb-badge sb-badge--neutral sb-badge--sm">TPM 不限</span>
+                      </div>
+                    </td>
+                    <td class="is-num sb-mono">入 $0.55 · 出 $2.19<span class="sb-cell-sub" style="color: var(--sb-accent);">缓 $0.14</span></td>
+                    <td class="is-num sb-num">32,768</td>
+                    <td class="is-num sb-num">900</td>
+                    <td class="is-num sb-num">120</td>
+                    <td><span class="sb-badge sb-badge--success sb-badge--sm">启用</span></td>
+                    <td><button type="button" class="sb-btn sb-btn--secondary sb-btn--sm" data-sb-drawer-open="drawer-model-edit">编辑容量</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="sb-card__footer">
+            <span>undici 自定义 Agent：headersTimeout=0 · bodyTimeout=0 · connectTimeout=15s，严禁默认 300s 超时掐断长推理</span>
+            <span>保存后经 RocketMQ <code>config:reload</code> 热更新</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           View 5: users-keys（用户 / Key / 额度）
+           ==================================================================== -->
+      <section class="sb-stack sb-stack--lg" data-sb-view="users-keys" hidden>
+        <div class="sb-page-header">
+          <div>
+            <h1 class="sb-page-header__title">用户 / Key / 额度</h1>
+            <p class="sb-page-header__desc">对应 <code>CRUD /admin/api/users</code> &amp; <code>POST /admin/api/keys</code> / <code>PATCH /admin/api/keys/:id</code>：用户分组与固定窗口美元花费额度（USD，基准 $1.00）、网关 Key 签发与停用。</p>
+          </div>
+          <div class="sb-page-header__actions">
+            <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm">新建用户</button>
+            <button type="button" class="sb-btn sb-btn--primary sb-btn--sm" data-sb-modal-open="modal-create-key">
+              <svg class="sb-icon sb-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              签发新 Key
+            </button>
+          </div>
+        </div>
+
+        <div class="sb-alert sb-alert--quota">
+          <div class="sb-alert__icon">
+            <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="M9 12l2 2 4-4"/></svg>
+          </div>
+          <div class="sb-alert__content">
+            <div class="sb-alert__title">美元花费额度池独立紫色语义：Redis Hash shoebill:user_quota:{userId}（micro-USD 整数 / 无 TTL）+ FIFO 异步回写 MySQL</div>
+            <div class="sb-alert__desc">全模型共享固定窗口池（基准 <strong>$1.00</strong>，周期 5h / 1w / 1m），从 quota_window_start_time 起算并由 Lua 原子顺延清零；请求前仅校验剩余额度 &gt; $0，结束后按模型供应商三档单价扣减实际花费（允许最后一笔轻微超支）；耗尽后直接返回 <strong>403 insufficient_quota (#100005)</strong>，额外附带 remaining_quota_usd 与 reset_time（无 type 字段）—— <strong>绝不进队列、绝不计入触发限流</strong>，成功率分母同步剔除。</div>
+          </div>
+        </div>
+
+        <!-- 4 张 QuotaMeter -->
+        <div class="sb-grid sb-grid--4">
+          <div class="sb-quota-meter">
+            <div class="sb-quota-meter__head">
+              <strong>张伟 <span class="sb-text-2xs sb-text-muted">核心研发组</span></strong>
+              <span class="sb-badge sb-badge--quota sb-badge--sm">5 小时</span>
+            </div>
+            <div class="sb-quota-meter__numbers">
+              <span class="sb-mono">已花费 $0.42 / $1.00</span>
+              <strong class="sb-mono" style="color: var(--sb-quota-text);">42.0%</strong>
+            </div>
+            <div class="sb-progress sb-progress--lg"><div class="sb-progress__fill sb-progress__fill--quota" style="width: 42%;"></div></div>
+            <div class="sb-quota-meter__foot">
+              <span>剩余 $0.58 · 全模型共享美元池</span>
+              <span class="sb-mono">14:00 重置</span>
+            </div>
+          </div>
+
+          <div class="sb-quota-meter">
+            <div class="sb-quota-meter__head">
+              <strong>王芳 <span class="sb-text-2xs sb-text-muted">数据分析组</span></strong>
+              <span class="sb-badge sb-badge--warning sb-badge--sm">接近上限</span>
+            </div>
+            <div class="sb-quota-meter__numbers">
+              <span class="sb-mono">已花费 $0.89 / $1.00</span>
+              <strong class="sb-mono" style="color: var(--sb-warning-text);">89.0%</strong>
+            </div>
+            <div class="sb-progress sb-progress--lg"><div class="sb-progress__fill sb-progress__fill--warning" style="width: 89%;"></div></div>
+            <div class="sb-quota-meter__foot">
+              <span style="color: var(--sb-warning-text);">剩余 $0.11 · 接近窗口上限</span>
+              <span class="sb-mono">3d 04h 后顺延</span>
+            </div>
+          </div>
+
+          <div class="sb-quota-meter" style="border-color: var(--sb-quota-border);">
+            <div class="sb-quota-meter__head">
+              <strong>周敏 <span class="sb-text-2xs sb-text-muted">默认组</span></strong>
+              <span class="sb-badge sb-badge--danger sb-badge--sm">已用尽 · 403</span>
+            </div>
+            <div class="sb-quota-meter__numbers">
+              <span class="sb-mono">已花费 $1.0025 / $1.00</span>
+              <strong class="sb-mono" style="color: var(--sb-quota-text);">100.0%</strong>
+            </div>
+            <div class="sb-progress sb-progress--lg"><div class="sb-progress__fill sb-progress__fill--danger" style="width: 100%;"></div></div>
+            <div class="sb-quota-meter__foot">
+              <span style="color: var(--sb-quota-text); font-weight: 600;">超支 +$0.0025 · #100005</span>
+              <span class="sb-mono">12d 后重置</span>
+            </div>
+          </div>
+
+          <div class="sb-quota-meter">
+            <div class="sb-quota-meter__head">
+              <strong>陈晨 <span class="sb-text-2xs sb-text-muted">核心研发组</span></strong>
+              <span class="sb-badge sb-badge--neutral sb-badge--sm">不限额度</span>
+            </div>
+            <div class="sb-quota-meter__numbers">
+              <span class="sb-mono">已花费 $12.58 / 不限</span>
+              <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">NULL</span>
+            </div>
+            <div class="sb-progress sb-progress--lg"><div class="sb-progress__fill" style="width: 0%;"></div></div>
+            <div class="sb-quota-meter__foot">
+              <span>quota_limit=NULL · 仍记录花费</span>
+              <span>仅受组限流约束</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 网关 Key 表格 -->
+        <div class="sb-card">
+          <div class="sb-card__header">
+            <div>
+              <h2 class="sb-card__title">网关 Key 列表</h2>
+              <p class="sb-card__desc">api_keys 仅存 key_prefix 与 CHAR(64) SHA-256 哈希；<strong>Key 本身无模型白名单</strong>，可调模型范围 100% 由「所属用户 → 所属用户组 → group_models 挂载」决定</p>
+            </div>
+            <span class="sb-badge sb-badge--accent sb-badge--sm">无 Key 级白名单</span>
+          </div>
+          <div class="sb-card__body sb-card__body--flush">
+            <div class="sb-table-wrap">
+              <table class="sb-table">
+                <thead>
+                  <tr>
+                    <th>网关 Key（脱敏）/ 名称</th>
+                    <th>所属用户</th>
+                    <th>所属用户组及模型权限</th>
+                    <th>状态</th>
+                    <th>最近使用</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <div class="sb-key-cell">
+                        <code class="sb-key-cell__code">sb-9f2a••••</code>
+                      </div>
+                      <span class="sb-cell-sub">研发主力 Key · SHA-256: 8f14…c902</span>
+                    </td>
+                    <td><strong>张伟</strong><span class="sb-cell-sub sb-mono">user_id=1024</span></td>
+                    <td>
+                      <div class="sb-row-wrap-top">
+                        <span class="sb-badge sb-badge--accent sb-badge--sm">核心研发组</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">claude-3.7-sonnet</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">gpt-4.1</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">deepseek-r1</span>
+                      </div>
+                      <span class="sb-cell-sub">继承用户组权限（3 模型）· 无 Key 级白名单</span>
+                    </td>
+                    <td><span class="sb-badge sb-badge--success sb-badge--sm">active</span></td>
+                    <td class="sb-mono sb-text-xs">12:24:18</td>
+                    <td>
+                      <button type="button" class="sb-btn sb-btn--danger-soft sb-btn--sm" data-sb-modal-open="modal-confirm-disable">停用</button>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="sb-key-cell">
+                        <code class="sb-key-cell__code">sb-3c71••••</code>
+                      </div>
+                      <span class="sb-cell-sub">CI 自动化评测 · SHA-256: 3ab0…7e11</span>
+                    </td>
+                    <td><strong>陈晨</strong><span class="sb-cell-sub sb-mono">user_id=1088</span></td>
+                    <td>
+                      <div class="sb-row-wrap-top">
+                        <span class="sb-badge sb-badge--accent sb-badge--sm">核心研发组</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">claude-3.7-sonnet</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">gpt-4.1</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">deepseek-r1</span>
+                      </div>
+                      <span class="sb-cell-sub">继承用户组权限（3 模型）· 无 Key 级白名单</span>
+                    </td>
+                    <td><span class="sb-badge sb-badge--success sb-badge--sm">active</span></td>
+                    <td class="sb-mono sb-text-xs">12:24:15</td>
+                    <td>
+                      <button type="button" class="sb-btn sb-btn--danger-soft sb-btn--sm" data-sb-modal-open="modal-confirm-disable">停用</button>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="sb-key-cell">
+                        <code class="sb-key-cell__code">sb-7a05••••</code>
+                      </div>
+                      <span class="sb-cell-sub">分析Notebook · SHA-256: 6d22…a3f4</span>
+                    </td>
+                    <td><strong>王芳</strong><span class="sb-cell-sub sb-mono">user_id=2031</span></td>
+                    <td>
+                      <div class="sb-row-wrap-top">
+                        <span class="sb-badge sb-badge--queued sb-badge--sm">数据分析组</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">gpt-4.1</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">deepseek-r1</span>
+                      </div>
+                      <span class="sb-cell-sub">继承用户组权限（2 模型）· 调 claude 返回 403 model_forbidden</span>
+                    </td>
+                    <td><span class="sb-badge sb-badge--success sb-badge--sm">active</span></td>
+                    <td class="sb-mono sb-text-xs">12:23:31</td>
+                    <td>
+                      <button type="button" class="sb-btn sb-btn--danger-soft sb-btn--sm" data-sb-modal-open="modal-confirm-disable">停用</button>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="sb-key-cell is-disabled">
+                        <code class="sb-key-cell__code">sb-11c8••••</code>
+                      </div>
+                      <span class="sb-cell-sub">旧版临时脚本 Key · 已于昨日停用</span>
+                    </td>
+                    <td><strong>赵磊</strong><span class="sb-cell-sub sb-mono">user_id=3015</span></td>
+                    <td>
+                      <div class="sb-row-wrap-top">
+                        <span class="sb-badge sb-badge--neutral sb-badge--sm">默认组</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">deepseek-r1</span>
+                        <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">gpt-4.1</span>
+                      </div>
+                      <span class="sb-cell-sub">停用后新请求立即 401 invalid_api_key，历史用量与额度不变</span>
+                    </td>
+                    <td><span class="sb-badge sb-badge--neutral sb-badge--sm">disabled</span></td>
+                    <td class="sb-mono sb-text-xs">昨天 18:42</td>
+                    <td>
+                      <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" disabled>已停用</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="sb-card__footer">
+            <span>Key 校验顺序（TechDesign 3.1 / 5.1）：先 Key 鉴权（401）→ 单机 QPS（429）→ 模型存在与组挂载（404 / 403）→ 额度预检（403 紫）→ 限流与排队</span>
+            <span class="sb-mono">ConfigSnapshot 内存索引 keyHash → KeyUserGroup</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           View 6: settings（系统设置）
+           ==================================================================== -->
+      <section class="sb-stack sb-stack--lg" data-sb-view="settings" hidden>
+        <div class="sb-page-header">
+          <div>
+            <h1 class="sb-page-header__title">系统设置</h1>
+            <p class="sb-page-header__desc">对应 <code>GET/PUT /admin/api/settings</code>（<code>gateway_settings</code> 表 KV JSON 存储）；写接口事务提交后广播 RocketMQ <code>config:reload</code> 热更新所有实例 ConfigSnapshot。</p>
+          </div>
+          <div class="sb-page-header__actions">
+            <span class="sb-badge sb-badge--success sb-badge--sm">配置快照同步正常</span>
+            <button type="button" class="sb-btn sb-btn--primary sb-btn--sm">保存全部设置</button>
+          </div>
+        </div>
+
+        <div class="sb-grid sb-grid--2">
+          <!-- 1. 第一层服务层单机 QPS -->
+          <div class="sb-card">
+            <div class="sb-card__header">
+              <div>
+                <h2 class="sb-card__title">第一层：服务层单机 QPS</h2>
+                <p class="sb-card__desc">gateway_settings key = <code>service_qps_limit</code> · @fastify/rate-limit（不传 redis 实例）</p>
+              </div>
+              <span class="sb-badge sb-badge--warning sb-badge--sm">单机维度</span>
+            </div>
+            <div class="sb-card__body">
+              <div class="sb-field">
+                <label class="sb-label" for="service-qps-input">service_qps_limit（每实例每秒最大请求数）</label>
+                <div class="sb-input-group" style="max-width: 260px;">
+                  <input id="service-qps-input" type="number" class="sb-input" value="200" min="1">
+                  <span class="sb-input-addon">req/s</span>
+                </div>
+                <span class="sb-hint">无「不限」开关（最小 1）：单机进程内存统计，<strong>严格不经 Redis</strong>，超限直接返回 <strong>429 service_rate_limit</strong> 并计入 <code>shoebill_service_qps_rejected_total</code>，<strong>绝不进入队列</strong>。</span>
+              </div>
+              <div class="sb-alert sb-alert--info">
+                <div class="sb-alert__content">
+                  <div class="sb-alert__title">执行顺序与热更新广播</div>
+                  <div class="sb-alert__desc">按 TechDesign 3.1 顺序：先校验网关 Key（401 invalid_key）→ 再执行单机 QPS（429 service_rate_limit）。保存后通过 RocketMQ <code>SHOEBILL_EVENTS</code> 的 <code>liteTopic = "config:reload"</code> 广播，各实例重建只读 ConfigSnapshot 动态更新 rateLimit max 函数（辅以 30s 全量刷新兜底）。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Grafana 匿名只读 Kiosk 嵌入 -->
+          <div class="sb-card">
+            <div class="sb-card__header">
+              <div>
+                <h2 class="sb-card__title">Grafana 匿名只读 Kiosk 嵌入</h2>
+                <p class="sb-card__desc">gateway_settings key = <code>grafana_embed_url</code> · 前端 &lt;iframe src={url}&gt; 原生嵌入</p>
+              </div>
+              <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">?theme=light|dark 自动同步</span>
+            </div>
+            <div class="sb-card__body">
+              <div class="sb-field">
+                <label class="sb-label" for="grafana-url-input">grafana_embed_url</label>
+                <input id="grafana-url-input" type="url" class="sb-input sb-mono" value="http://grafana.internal:3000/d/shoebill-mvp?orgId=1&amp;kiosk&amp;refresh=5s&amp;theme=light">
+                <span class="sb-hint">主题切换时运行时仅重写 <code>theme</code> 查询参数并同步刷新 iframe src；建议开启 <code>&amp;kiosk</code> 与 <code>refresh=5s</code>。</span>
+              </div>
+              <div class="sb-stack sb-stack--sm">
+                <span class="sb-label">现有 Grafana 容器必需环境变量核对清单（TechDesign 6.2）</span>
+                <div class="sb-preview-well sb-preview-well--col" style="gap: var(--sb-space-2); padding: var(--sb-space-3);">
+                  <div class="sb-row sb-row--between">
+                    <code class="sb-mono sb-text-xs">GF_AUTH_ANONYMOUS_ENABLED=true</code>
+                    <span class="sb-badge sb-badge--success sb-badge--sm">必需</span>
+                  </div>
+                  <div class="sb-row sb-row--between">
+                    <code class="sb-mono sb-text-xs">GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer</code>
+                    <span class="sb-badge sb-badge--success sb-badge--sm">只读</span>
+                  </div>
+                  <div class="sb-row sb-row--between">
+                    <code class="sb-mono sb-text-xs">GF_SECURITY_ALLOW_EMBEDDING=true</code>
+                    <span class="sb-badge sb-badge--success sb-badge--sm">允许 iframe</span>
+                  </div>
+                </div>
+                <span class="sb-hint">大盘 JSON 由 <code>docs/grafana-shoebill-dashboard.json</code> 导入现有 Grafana 容器（不另起监控 Compose）。</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 管理接口鉴权与 Redis Fail-Closed 策略 -->
+        <div class="sb-card">
+          <div class="sb-card__header">
+            <div>
+              <h2 class="sb-card__title">管理接口鉴权（ADMIN_TOKEN）、Redis Fail-Closed 与基础设施契约</h2>
+              <p class="sb-card__desc">运行时环境变量只读核对与策略说明；修改环境变量需重启对应实例或经编排平台滚动发布</p>
+            </div>
+            <button type="button" class="sb-btn sb-btn--secondary sb-btn--sm" data-sb-modal-open="modal-admin-token">配置管理令牌</button>
+          </div>
+          <div class="sb-card__body">
+            <div class="sb-kv-list">
+              <div class="sb-kv-row">
+                <div class="sb-kv-key sb-mono">ADMIN_TOKEN</div>
+                <div class="sb-kv-val">
+                  <div class="sb-row sb-row--between">
+                    <div>
+                      <span class="sb-badge sb-badge--outline sb-badge--sm">支持免登 / Bearer Token 自适应</span>
+                      <span class="sb-text-xs sb-text-muted" style="margin-left: 8px;">未配置环境变量时内网直接放行；非空时所有 <code>/admin/api/*</code> 强制校验 <code>Authorization: Bearer &lt;ADMIN_TOKEN&gt;</code>（浏览器 localStorage 缓存）。</span>
+                    </div>
+                    <button type="button" class="sb-btn sb-btn--ghost sb-btn--sm" data-sb-modal-open="modal-admin-token">切换 / 模拟</button>
+                  </div>
+                </div>
+              </div>
+              <div class="sb-kv-row">
+                <div class="sb-kv-key">Redis Fail-Closed</div>
+                <div class="sb-kv-val">
+                  <div class="sb-row sb-row--sm">
+                    <span class="sb-http sb-http--503">503</span>
+                    <code class="sb-mono sb-text-xs">redis_unavailable</code>
+                    <span class="sb-badge sb-badge--danger sb-badge--sm">严禁降级放行</span>
+                  </div>
+                  <p class="sb-text-xs sb-text-muted" style="margin-top: 6px;">任何 Redis 连接异常、单次 Lua 执行超时（阈值 <strong>1000ms</strong>）或集群错误时立即中止放行，返回 HTTP <strong>503 Service Unavailable</strong>（<code>error.code="redis_unavailable"</code>、<code>reject_reason="redis_unavailable"</code>），绝不降级打穿上游配额。</p>
+                </div>
+              </div>
+              <div class="sb-kv-row">
+                <div class="sb-kv-key">RocketMQ LiteTopic</div>
+                <div class="sb-kv-val">
+                  <div class="sb-row sb-row--sm sb-text-xs">
+                    <code class="sb-mono">SHOEBILL_WAIT_QUEUE</code><span class="sb-text-muted">排队 LITE 父 Topic（liteTopic = q:{instanceId}:{groupId}:{modelId}:{userId}，独立 CG，队头单槽 await ACK）</span>
+                  </div>
+                  <div class="sb-row sb-row--sm sb-text-xs" style="margin-top: 4px;">
+                    <code class="sb-mono">SHOEBILL_EVENTS</code><span class="sb-text-muted">事件 LITE 父 Topic（release:{groupId}:{modelId} 跨实例唤醒 + config:reload 配置热更新，常驻订阅）</span>
+                  </div>
+                </div>
+              </div>
+              <div class="sb-kv-row">
+                <div class="sb-kv-key">Prometheus /metrics</div>
+                <div class="sb-kv-val">
+                  <p class="sb-text-xs sb-text-secondary">标签白名单仅 <code>model</code> / <code>group</code> / <code>provider</code> / <code>instance</code>（及 disposition / reject_reason / trigger_condition / outcome_class 枚举维度）；<strong>绝不携带 user_id 或 api_key_id</strong>，防止时序基数爆炸。多实例租约由 30s 心跳续租 90s TTL 保护。</p>
+                </div>
+              </div>
+              <div class="sb-kv-row">
+                <div class="sb-kv-key">模块单向依赖</div>
+                <div class="sb-kv-val">
+                  <p class="sb-text-xs sb-text-secondary"><code>src/shoebill/ratelimiter</code> 与 <code>src/shoebill/reporter</code> 物理独立，<strong>严禁反向 import src/gateway/*</strong>；额度校验、Key 鉴权、OpenAI 代理全部留在 gateway 主体，经 ESLint no-restricted-imports 强制拦截。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           View 7: design-system（组件库规范）
+           ==================================================================== -->
+      <section class="sb-stack sb-stack--lg" data-sb-view="design-system" hidden>
+        <div class="sb-page-header">
+          <div>
+            <h1 class="sb-page-header__title">Shoebill UI v0.2 组件库规范</h1>
+            <p class="sb-page-header__desc">「Tailwind CSS v4 <code>@theme inline</code> + shadcn/ui 风格（按需 Radix 无障碍原语）映射参考，零构建离线预览」—— 级联顺序 Tokens → Base → Layout → Primitives → Domain。</p>
+          </div>
+          <div class="sb-page-header__actions">
+            <span class="sb-badge sb-badge--accent">零外部 CDN · 内联 SVG 图标</span>
+            <span class="sb-badge sb-badge--outline sb-mono">data-theme="light|dark"</span>
+          </div>
+        </div>
+
+        <div class="sb-tabs" data-sb-tab-group="ds-tabs" role="tablist" aria-label="组件库规范分类">
+          <button type="button" class="sb-tab is-active" role="tab" aria-selected="true" data-sb-tab-target="ds-tokens">Tokens &amp; Tailwind v4</button>
+          <button type="button" class="sb-tab" role="tab" aria-selected="false" data-sb-tab-target="ds-primitives">Layer 1 原语</button>
+          <button type="button" class="sb-tab" role="tab" aria-selected="false" data-sb-tab-target="ds-domain">Layer 2 领域组件</button>
+        </div>
+
+        <!-- Tab 1: ds-tokens -->
+        <div class="sb-stack sb-stack--lg" role="tabpanel" data-sb-tab-panel-group="ds-tabs" data-sb-tab-panel="ds-tokens">
+          <div class="sb-section">
+            <div class="sb-section__head">
+              <h2 class="sb-section__title">表面与文字（Light / Dark 双主题自适应 Token）</h2>
+              <span class="sb-section__sub">色卡实时读取当前 CSS 变量；下方同时列出 Light / Dark 静态参考值，可点右上「浅色 / 深色」验证</span>
+            </div>
+            <div class="sb-swatch-grid">
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip" style="background: var(--sb-bg-canvas);"></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">画布背景</span><span class="sb-swatch-card__var">--sb-bg-canvas</span><span class="sb-swatch-card__var">L #F7F8FA · D #0B0D11</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip" style="background: var(--sb-bg-surface);"></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">卡片表面</span><span class="sb-swatch-card__var">--sb-bg-surface</span><span class="sb-swatch-card__var">L #FFFFFF · D #12151B</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip" style="background: var(--sb-bg-subtle);"></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">次级填充</span><span class="sb-swatch-card__var">--sb-bg-subtle</span><span class="sb-swatch-card__var">L #F1F3F6 · D #191D26</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip" style="background: var(--sb-bg-hover);"></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">悬停态</span><span class="sb-swatch-card__var">--sb-bg-hover</span><span class="sb-swatch-card__var">L #ECEFF4 · D #202633</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip" style="background: var(--sb-border-default);"></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">默认边框</span><span class="sb-swatch-card__var">--sb-border-default</span><span class="sb-swatch-card__var">L #DDE3EC · D #282F3F</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip" style="background: var(--sb-border-subtle);"></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">细分割线</span><span class="sb-swatch-card__var">--sb-border-subtle</span><span class="sb-swatch-card__var">L #EAEEF4 · D #1E2330</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip" style="background: var(--sb-text-primary); color: var(--sb-text-inverse);">Aa</div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">主文字 Ink</span><span class="sb-swatch-card__var">--sb-text-primary</span><span class="sb-swatch-card__var">L #0F172A · D #F1F5F9</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip" style="background: var(--sb-accent); color: #FFFFFF;">Brand</div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">品牌主色</span><span class="sb-swatch-card__var">--sb-accent</span><span class="sb-swatch-card__var">L #2563EB · D #3B82F6</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-section">
+            <div class="sb-section__head">
+              <h2 class="sb-section__title">6 类语义色（额度紫色与限流严格解耦）</h2>
+              <span class="sb-section__sub">每类均含 --sb-{name} / -soft / -border / -text 四件套</span>
+            </div>
+            <div class="sb-swatch-grid">
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip sb-swatch-card__chip--split"><span style="background: var(--sb-success); color: var(--sb-text-inverse);">Success</span><span style="background: var(--sb-success-soft); color: var(--sb-success-text);">Soft</span></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">Success · 直接放行 / 健康</span><span class="sb-swatch-card__var">--sb-success (-soft/-border/-text)</span><span class="sb-swatch-card__var">Tailwind: text-success-text bg-success-soft</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip sb-swatch-card__chip--split"><span style="background: var(--sb-queued); color: var(--sb-text-inverse);">Queued</span><span style="background: var(--sb-queued-soft); color: var(--sb-queued-text);">Soft</span></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">Queued · 排队后放行 / 信息</span><span class="sb-swatch-card__var">--sb-queued (-soft/-border/-text)</span><span class="sb-swatch-card__var">Tailwind: text-queued-text bg-queued-soft</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip sb-swatch-card__chip--split"><span style="background: var(--sb-warning); color: var(--sb-text-inverse);">Warning</span><span style="background: var(--sb-warning-soft); color: var(--sb-warning-text);">Soft</span></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">Warning · 上游 429 降容 / 504</span><span class="sb-swatch-card__var">--sb-warning (-soft/-border/-text)</span><span class="sb-swatch-card__var">Tailwind: text-warning-text bg-warning-soft</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip sb-swatch-card__chip--split"><span style="background: var(--sb-danger); color: var(--sb-text-inverse);">Danger</span><span style="background: var(--sb-danger-soft); color: var(--sb-danger-text);">Soft</span></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">Danger · 拒绝 429 / 503 Fail-Closed</span><span class="sb-swatch-card__var">--sb-danger (-soft/-border/-text)</span><span class="sb-swatch-card__var">Tailwind: text-danger-text bg-danger-soft</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip sb-swatch-card__chip--split"><span style="background: var(--sb-quota); color: var(--sb-text-inverse);">Quota</span><span style="background: var(--sb-quota-soft); color: var(--sb-quota-text);">Soft</span></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">Quota · 额度不足 403（非限流）</span><span class="sb-swatch-card__var">--sb-quota (-soft/-border/-text)</span><span class="sb-swatch-card__var">Tailwind: bg-quota-soft text-quota-text</span></div>
+              </div>
+              <div class="sb-swatch-card">
+                <div class="sb-swatch-card__chip sb-swatch-card__chip--split"><span style="background: var(--sb-neutral); color: var(--sb-text-inverse);">Neutral</span><span style="background: var(--sb-neutral-soft); color: var(--sb-neutral-text);">Soft</span></div>
+                <div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">Neutral · 取消 / 不限 / 未分配</span><span class="sb-swatch-card__var">--sb-neutral (-soft/-border/-text)</span><span class="sb-swatch-card__var">Tailwind: bg-neutral-soft text-ink-secondary</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-section">
+            <div class="sb-section__head">
+              <h2 class="sb-section__title">用户组 / 图表序列色 --sb-series-1..6</h2>
+              <span class="sb-section__sub">用于堆叠条、色块图例与 SVG 折线，与 Grafana 大盘序列对齐</span>
+            </div>
+            <div class="sb-swatch-grid">
+              <div class="sb-swatch-card"><div class="sb-swatch-card__chip" style="background: var(--sb-series-1);"></div><div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">核心研发组</span><span class="sb-swatch-card__var">--sb-series-1 / bg-series-1</span></div></div>
+              <div class="sb-swatch-card"><div class="sb-swatch-card__chip" style="background: var(--sb-series-2);"></div><div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">数据分析组</span><span class="sb-swatch-card__var">--sb-series-2 / bg-series-2</span></div></div>
+              <div class="sb-swatch-card"><div class="sb-swatch-card__chip" style="background: var(--sb-series-3);"></div><div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">默认组</span><span class="sb-swatch-card__var">--sb-series-3 / bg-series-3</span></div></div>
+              <div class="sb-swatch-card"><div class="sb-swatch-card__chip" style="background: var(--sb-series-4);"></div><div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">补充序列 4</span><span class="sb-swatch-card__var">--sb-series-4 / bg-series-4</span></div></div>
+              <div class="sb-swatch-card"><div class="sb-swatch-card__chip" style="background: var(--sb-series-5);"></div><div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">补充序列 5</span><span class="sb-swatch-card__var">--sb-series-5 / bg-series-5</span></div></div>
+              <div class="sb-swatch-card"><div class="sb-swatch-card__chip" style="background: var(--sb-series-6);"></div><div class="sb-swatch-card__meta"><span class="sb-swatch-card__name">补充序列 6</span><span class="sb-swatch-card__var">--sb-series-6 / bg-series-6</span></div></div>
+            </div>
+          </div>
+
+          <div class="sb-grid sb-grid--2">
+            <div class="sb-card">
+              <div class="sb-card__header">
+                <div><h3 class="sb-card__title">Tailwind v4 @theme inline 类名映射速查</h3><p class="sb-card__desc">定义于 tailwind.theme.css（构建期桥接，零构建页面不引入该文件）</p></div>
+              </div>
+              <div class="sb-card__body sb-card__body--flush">
+                <div class="sb-table-wrap">
+                  <table class="sb-table sb-table--dense">
+                    <thead><tr><th>Tailwind 工具类</th><th>@theme 变量</th><th>底层 Token</th></tr></thead>
+                    <tbody>
+                      <tr><td class="sb-mono">bg-canvas</td><td class="sb-mono">--color-canvas</td><td class="sb-mono">--sb-bg-canvas</td></tr>
+                      <tr><td class="sb-mono">bg-surface</td><td class="sb-mono">--color-surface</td><td class="sb-mono">--sb-bg-surface</td></tr>
+                      <tr><td class="sb-mono">bg-subtle / bg-hover</td><td class="sb-mono">--color-subtle / hover</td><td class="sb-mono">--sb-bg-subtle / hover</td></tr>
+                      <tr><td class="sb-mono">text-ink</td><td class="sb-mono">--color-ink</td><td class="sb-mono">--sb-text-primary</td></tr>
+                      <tr><td class="sb-mono">text-ink-secondary / muted</td><td class="sb-mono">--color-ink-secondary</td><td class="sb-mono">--sb-text-secondary / muted</td></tr>
+                      <tr><td class="sb-mono">border-border</td><td class="sb-mono">--color-border</td><td class="sb-mono">--sb-border-default</td></tr>
+                      <tr><td class="sb-mono">border-border-subtle</td><td class="sb-mono">--color-border-subtle</td><td class="sb-mono">--sb-border-subtle</td></tr>
+                      <tr><td class="sb-mono">bg-accent / text-accent</td><td class="sb-mono">--color-accent</td><td class="sb-mono">--sb-accent</td></tr>
+                      <tr><td class="sb-mono">bg-quota-soft</td><td class="sb-mono">--color-quota-soft</td><td class="sb-mono">--sb-quota-soft</td></tr>
+                      <tr><td class="sb-mono">text-quota-text</td><td class="sb-mono">--color-quota-text</td><td class="sb-mono">--sb-quota-text</td></tr>
+                      <tr><td class="sb-mono">border-quota-border</td><td class="sb-mono">--color-quota-border</td><td class="sb-mono">--sb-quota-border</td></tr>
+                      <tr><td class="sb-mono">font-mono / font-sans</td><td class="sb-mono">--font-mono / sans</td><td class="sb-mono">--sb-font-mono / sans</td></tr>
+                      <tr><td class="sb-mono">rounded-sm / rounded-pill</td><td class="sb-mono">--radius-sm / pill</td><td class="sb-mono">--sb-radius-sm / pill</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="sb-card">
+              <div class="sb-card__header">
+                <div><h3 class="sb-card__title">web/src/index.css 接入示例</h3><p class="sb-card__desc">生产 React + Vite 工程内使用，ui/index.html 严禁引入</p></div>
+              </div>
+              <div class="sb-card__body">
+                <pre class="sb-code-block">/* web/src/index.css (Tailwind CSS v4) */
+@import "tailwindcss";
+@import "./tailwind.theme.css";
+
+@custom-variant dark (&amp;:where([data-theme="dark"] *));
+
+@theme inline {
+  --color-canvas: var(--sb-bg-canvas);
+  --color-surface: var(--sb-bg-surface);
+  --color-ink: var(--sb-text-primary);
+  --color-border: var(--sb-border-default);
+  --color-quota: var(--sb-quota);
+  --color-quota-soft: var(--sb-quota-soft);
+  --color-quota-text: var(--sb-quota-text);
+  --font-mono: var(--sb-font-mono);
+}
+
+/* React + shadcn/ui (Radix Slot / Dialog / Tabs) 示例 */
+&lt;div className="rounded-md border border-border bg-surface text-ink"&gt;
+  &lt;span className="bg-quota-soft text-quota-text font-mono"&gt;
+    403 insufficient_quota
+  &lt;/span&gt;
+&lt;/div&gt;</pre>
+                <div class="sb-preview-well">
+                  <span class="sb-badge sb-badge--quota sb-mono">bg-quota-soft text-quota-text font-mono</span>
+                  <span class="sb-text-xs sb-text-muted">零构建映射：.sb-badge--quota + .sb-mono</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: ds-primitives -->
+        <div class="sb-stack sb-stack--lg" role="tabpanel" data-sb-tab-panel-group="ds-tabs" data-sb-tab-panel="ds-primitives" hidden>
+          <div class="sb-card">
+            <div class="sb-card__header"><div><h3 class="sb-card__title">Button 尺寸、变体与加载态</h3><p class="sb-card__desc">.sb-btn 默认 32px（无 --md），配 .is-loading 显示内置旋转圆环</p></div></div>
+            <div class="sb-card__body">
+              <div class="sb-preview-well">
+                <button type="button" class="sb-btn sb-btn--primary sb-btn--lg">大号主按钮 --lg</button>
+                <button type="button" class="sb-btn sb-btn--primary">默认主按钮 32px</button>
+                <button type="button" class="sb-btn sb-btn--primary sb-btn--sm">小号 --sm</button>
+                <button type="button" class="sb-btn sb-btn--primary is-loading">同步配置中</button>
+              </div>
+              <div class="sb-preview-well">
+                <button type="button" class="sb-btn sb-btn--secondary">Secondary</button>
+                <button type="button" class="sb-btn sb-btn--ghost">Ghost</button>
+                <button type="button" class="sb-btn sb-btn--danger">Danger</button>
+                <button type="button" class="sb-btn sb-btn--danger-soft">Danger Soft</button>
+                <button type="button" class="sb-btn sb-btn--secondary sb-btn--icon" aria-label="图标按钮">
+                  <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <button type="button" class="sb-btn sb-btn--secondary" disabled>Disabled</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-grid sb-grid--2">
+            <div class="sb-card">
+              <div class="sb-card__header"><div><h3 class="sb-card__title">Badge &amp; StatusDot</h3><p class="sb-card__desc">药丸圆角 + 7px 状态点（.sb-dot--pulse 外发光）</p></div></div>
+              <div class="sb-card__body">
+                <div class="sb-preview-well">
+                  <span class="sb-badge sb-badge--success"><span class="sb-dot sb-dot--success"></span>成功</span>
+                  <span class="sb-badge sb-badge--queued"><span class="sb-dot sb-dot--queued"></span>排队中</span>
+                  <span class="sb-badge sb-badge--warning"><span class="sb-dot sb-dot--warning"></span>降容预警</span>
+                  <span class="sb-badge sb-badge--danger"><span class="sb-dot sb-dot--danger"></span>拒绝</span>
+                  <span class="sb-badge sb-badge--quota"><span class="sb-dot sb-dot--quota sb-dot--pulse"></span>额度池独立</span>
+                  <span class="sb-badge sb-badge--neutral"><span class="sb-dot sb-dot--neutral"></span>停用</span>
+                  <span class="sb-badge sb-badge--accent">Accent</span>
+                  <span class="sb-badge sb-badge--outline sb-badge--mono">MONO</span>
+                </div>
+              </div>
+            </div>
+            <div class="sb-card">
+              <div class="sb-card__header"><div><h3 class="sb-card__title">Switch &amp; Slider</h3><p class="sb-card__desc">原生 input 语义 + label 关联，键盘可达</p></div></div>
+              <div class="sb-card__body">
+                <div class="sb-preview-well">
+                  <label class="sb-switch"><input type="checkbox" class="sb-switch__input" checked><span class="sb-switch__track"></span><span>启用多 Key 轮询</span></label>
+                  <label class="sb-switch"><input type="checkbox" class="sb-switch__input"><span class="sb-switch__track"></span><span>关闭自动恢复</span></label>
+                </div>
+                <div class="sb-field">
+                  <label class="sb-label" for="ds-demo-slider">Slider 演示（默认最小间隔 5px 轨道）</label>
+                  <input id="ds-demo-slider" type="range" class="sb-slider" min="0" max="100" value="65">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-card">
+            <div class="sb-card__header"><div><h3 class="sb-card__title">InputGroup + data-sb-unlimited-toggle</h3><p class="sb-card__desc">仅 RPM / TPM 等模型容量项配「不限」开关；服务层单机 QPS 禁止添加此开关</p></div></div>
+            <div class="sb-card__body">
+              <div class="sb-grid sb-grid--3">
+                <div class="sb-field">
+                  <label class="sb-label">total_rpm（有限值 → 点击不限切换）</label>
+                  <div class="sb-input-group">
+                    <input type="number" class="sb-input" value="1200" placeholder="0">
+                    <span class="sb-input-addon">RPM</span>
+                    <button type="button" class="sb-unlimited-toggle" data-sb-unlimited-toggle aria-pressed="false">不限</button>
+                  </div>
+                </div>
+                <div class="sb-field">
+                  <label class="sb-label">total_tpm（初始即为不限 · 预写 data-sb-prev-val）</label>
+                  <div class="sb-input-group is-unlimited">
+                    <input type="number" class="sb-input" value="" placeholder="不限" disabled data-sb-prev-val="1000000">
+                    <span class="sb-input-addon">TPM</span>
+                    <button type="button" class="sb-unlimited-toggle" data-sb-unlimited-toggle aria-pressed="true">不限</button>
+                  </div>
+                </div>
+                <div class="sb-field">
+                  <label class="sb-label">错误态输入框（.is-error）</label>
+                  <input type="number" class="sb-input is-error" value="-5">
+                  <span class="sb-error-text">total_concurrency 必须为 ≥ 1 的整数</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-card">
+            <div class="sb-card__header"><div><h3 class="sb-card__title">AlertBanner 4 态</h3><p class="sb-card__desc">info / warning / danger / quota（紫色专属于额度语义）</p></div></div>
+            <div class="sb-card__body">
+              <div class="sb-alert sb-alert--info">
+                <div class="sb-alert__content"><div class="sb-alert__title">Info · 配置已热更新</div><div class="sb-alert__desc">RocketMQ config:reload 已推送至 2 个在线网关实例。</div></div>
+              </div>
+              <div class="sb-alert sb-alert--warning">
+                <div class="sb-alert__content"><div class="sb-alert__title">Warning · 上游 429 触发降容</div><div class="sb-alert__desc">模型 claude-3.7-sonnet 可用并发因子 ×0.8（2s 冷却去重），1 分钟无 429 后按 +10%/min 恢复。</div></div>
+              </div>
+              <div class="sb-alert sb-alert--danger">
+                <div class="sb-alert__content"><div class="sb-alert__title">Danger · 组容量占比超限</div><div class="sb-alert__desc">Σ capacity_percent = 110% &gt; 100%，保存已被事务回滚拦截。</div></div>
+              </div>
+              <div class="sb-alert sb-alert--quota">
+                <div class="sb-alert__content"><div class="sb-alert__title">Quota · 剩余美元额度不足（403 insufficient_quota · #100005）</div><div class="sb-alert__desc">当前剩余额度 $0.000000（已耗尽或上一笔轻微超支）；响应附带 remaining_quota_usd 与 reset_time（不含 type 字段）。本次拦截不计入触发限流。</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-grid sb-grid--2">
+            <div class="sb-card">
+              <div class="sb-card__header"><div><h3 class="sb-card__title">SecretBox 一次性密钥框</h3><p class="sb-card__desc">.sb-secret-box · 明文仅展示一次</p></div></div>
+              <div class="sb-card__body">
+                <div class="sb-secret-box">
+                  <div class="sb-secret-box__head"><span>请立即复制并妥善保管网关 Key</span><span class="sb-badge sb-badge--warning sb-badge--sm">仅展示一次</span></div>
+                  <div class="sb-secret-box__value">
+                    <span>sb-live-9f2a7c41d8e3b6054a1f92c7d8e0b3a6</span>
+                    <button type="button" class="sb-copy-btn" data-sb-copy="sb-live-9f2a7c41d8e3b6054a1f92c7d8e0b3a6"><span data-sb-copy-label>复制</span></button>
+                  </div>
+                  <p class="sb-secret-box__warn">安全提示：关闭弹窗后将无法再次查看完整明文；服务端 api_keys 表只保存 SHA-256 哈希（key_hash）与识别前缀（key_prefix）。</p>
+                </div>
+              </div>
+            </div>
+            <div class="sb-card">
+              <div class="sb-card__header"><div><h3 class="sb-card__title">CopyableCode 代码复制</h3><p class="sb-card__desc">.sb-code-copy + data-sb-copy（兼容 file:// 回退复制）</p></div></div>
+              <div class="sb-card__body">
+                <div class="sb-preview-well">
+                  <div class="sb-code-copy">
+                    <span class="sb-code-copy__text">curl -H "Authorization: Bearer sk-test" http://localhost:3000/v1/models</span>
+                    <button type="button" class="sb-copy-btn" data-sb-copy='curl -H "Authorization: Bearer sk-test" http://localhost:3000/v1/models'><span data-sb-copy-label>复制</span></button>
+                  </div>
+                </div>
+                <div class="sb-preview-well">
+                  <div class="sb-code-copy">
+                    <span class="sb-code-copy__text">shoebill:user_quota:1024</span>
+                    <button type="button" class="sb-copy-btn" data-sb-copy="shoebill:user_quota:1024"><span data-sb-copy-label>复制</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: ds-domain -->
+        <div class="sb-stack sb-stack--lg" role="tabpanel" data-sb-tab-panel-group="ds-tabs" data-sb-tab-panel="ds-domain" hidden>
+          <div class="sb-card">
+            <div class="sb-card__header"><div><h3 class="sb-card__title">DispositionBadge（5 类 PRD 处置 → UI 6 变体）</h3><p class="sb-card__desc">拒绝拆出「额度不足子态」紫色变体，但筛选与统计归 PRD rejected 大类</p></div></div>
+            <div class="sb-card__body">
+              <div class="sb-preview-well">
+                <span class="sb-disposition sb-disposition--direct"><span class="sb-dot sb-dot--success"></span>直接放行 direct_allow</span>
+                <span class="sb-disposition sb-disposition--queued"><span class="sb-dot sb-dot--queued"></span>排队后放行 queued_allow</span>
+                <span class="sb-disposition sb-disposition--rejected"><span class="sb-dot sb-dot--danger"></span>拒绝 rejected</span>
+                <span class="sb-disposition sb-disposition--quota"><span class="sb-dot sb-dot--quota"></span>拒绝 · 额度不足</span>
+                <span class="sb-disposition sb-disposition--cancelled"><span class="sb-dot sb-dot--neutral"></span>调用方取消 caller_cancelled</span>
+                <span class="sb-disposition sb-disposition--timeout"><span class="sb-dot sb-dot--warning"></span>执行超时 exec_timeout</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-grid sb-grid--2">
+            <div class="sb-card">
+              <div class="sb-card__header"><div><h3 class="sb-card__title">ReasonTag 与 HttpCode</h3><p class="sb-card__desc">前缀「拒」「触」「超」「鉴」区分原因类型；HttpCode 含 503 Fail-Closed</p></div></div>
+              <div class="sb-card__body">
+                <div class="sb-preview-well">
+                  <span class="sb-reason"><span class="sb-reason__prefix">鉴</span>invalid_key</span>
+                  <span class="sb-reason"><span class="sb-reason__prefix">拒</span>insufficient_quota</span>
+                  <span class="sb-reason"><span class="sb-reason__prefix">触</span>group_tpm_full</span>
+                  <span class="sb-reason"><span class="sb-reason__prefix">超</span>execution_timeout</span>
+                </div>
+                <div class="sb-preview-well">
+                  <span class="sb-http sb-http--2xx">200</span>
+                  <span class="sb-http sb-http--4xx">401</span>
+                  <span class="sb-http sb-http--403-quota">403</span>
+                  <span class="sb-http sb-http--4xx">403</span>
+                  <span class="sb-http sb-http--4xx">404</span>
+                  <span class="sb-http sb-http--4xx">429</span>
+                  <span class="sb-http sb-http--503">503</span>
+                  <span class="sb-http sb-http--5xx">502</span>
+                  <span class="sb-http sb-http--504">504</span>
+                  <span class="sb-http">—</span>
+                </div>
+                <p class="sb-text-xs sb-text-muted">503 Fail-Closed（.sb-http--503）：1px 实色红边框 + 700 字重，与普通业务 4xx 区分；— 用于调用方取消等无 HTTP 响应码场景。</p>
+              </div>
+            </div>
+            <div class="sb-card">
+              <div class="sb-card__header"><div><h3 class="sb-card__title">CancelCap · KeyPool · InstanceTag · Tooltip</h3><p class="sb-card__desc">供应商取消能力、上游 Key 轮询池与实例标识</p></div></div>
+              <div class="sb-card__body">
+                <div class="sb-preview-well">
+                  <span class="sb-cancel-cap sb-cancel-cap--yes">支持中途取消 · 立即释放</span>
+                  <span class="sb-cancel-cap sb-cancel-cap--no">不支持取消 · 后台续读 (10m上限)</span>
+                </div>
+                <div class="sb-key-pool">
+                  <span class="sb-key-chip">sk-or••••7a9f</span>
+                  <span class="sb-key-chip">sk-or••••c204</span>
+                  <span class="sb-key-chip is-disabled">sk-or••••88e1</span>
+                </div>
+                <div class="sb-preview-well">
+                  <span class="sb-instance-tag">gw-node-01</span>
+                  <span class="sb-instance-tag">gw-node-02</span>
+                  <span class="sb-help-trigger" tabindex="0" data-sb-tooltip="InstanceTag：instance_id 用于 RocketMQ LiteTopic 路由 q:{instanceId}:... 与大盘实例筛选，非全局排队维度。">?</span>
+                  <span class="sb-text-xs sb-text-secondary">悬停或键盘 Tab 聚焦 <code>?</code> 触发纯 CSS Tooltip [data-sb-tooltip]</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ======================================================================
+         全局浮层（Modal &amp; Drawer，均位于 main 之外）
+         ====================================================================== -->
+
+    <!-- 1. ADMIN_TOKEN 配置弹窗 -->
+    <div id="modal-admin-token" class="sb-modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="modal-admin-token-title">
+      <div class="sb-modal">
+        <div class="sb-modal__header">
+          <h2 id="modal-admin-token-title" class="sb-modal__title">管理接口令牌（ADMIN_TOKEN）</h2>
+          <button type="button" class="sb-btn sb-btn--ghost sb-btn--icon sb-btn--sm" data-sb-modal-close aria-label="关闭弹窗">
+            <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="sb-modal__body">
+          <div class="sb-alert sb-alert--info">
+            <div class="sb-alert__content">
+              <div class="sb-alert__title">服务端环境变量 ADMIN_TOKEN 非空时启用</div>
+              <div class="sb-alert__desc">前端将令牌存入 localStorage，并在请求 <code>/admin/api/*</code> 时自动附带 <code>Authorization: Bearer &lt;ADMIN_TOKEN&gt;</code>。服务端未配置 ADMIN_TOKEN 时内网免登。</div>
+            </div>
+          </div>
+          <div class="sb-field">
+            <label class="sb-label" for="admin-token-input">访问令牌（演示模式本地模拟）</label>
+            <input id="admin-token-input" type="password" class="sb-input sb-mono" placeholder="输入 ADMIN_TOKEN，例如 dev-admin-secret" data-sb-admin-token-input autocomplete="off">
+            <span class="sb-hint">输入任意非空字符串保存后，右上角状态药丸切换为绿色「Token 已验证」；清除后恢复「内网免登」。</span>
+          </div>
+        </div>
+        <div class="sb-modal__footer">
+          <button type="button" class="sb-btn sb-btn--danger-soft sb-btn--sm" data-sb-admin-token-clear style="margin-right: auto;">清除令牌（恢复免登）</button>
+          <button type="button" class="sb-btn sb-btn--ghost" data-sb-modal-close>取消</button>
+          <button type="button" class="sb-btn sb-btn--primary" data-sb-admin-token-save>保存令牌</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. 签发新 Key 弹窗（表单态 ↔ 一次性明文展示态） -->
+    <div id="modal-create-key" class="sb-modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="modal-create-key-title">
+      <div class="sb-modal sb-modal--lg">
+        <div class="sb-modal__header">
+          <h2 id="modal-create-key-title" class="sb-modal__title">签发网关 API Key</h2>
+          <button type="button" class="sb-btn sb-btn--ghost sb-btn--icon sb-btn--sm" data-sb-modal-close aria-label="关闭弹窗">
+            <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="sb-modal__body">
+          <div data-sb-key-form-view>
+            <div class="sb-stack">
+              <div class="sb-form-grid">
+                <div class="sb-field">
+                  <label class="sb-label" for="issue-key-user">所属用户</label>
+                  <select id="issue-key-user" class="sb-select">
+                    <option value="1024" selected>张伟（核心研发组 · uid 1024）</option>
+                    <option value="1088">陈晨（核心研发组 · uid 1088）</option>
+                    <option value="2031">王芳（数据分析组 · uid 2031）</option>
+                    <option value="3015">赵磊（默认组 · uid 3015）</option>
+                  </select>
+                  <span class="sb-hint">对应 api_keys.user_id，一个用户可拥有多把 Key，共用同一用户额度池。</span>
+                </div>
+                <div class="sb-field">
+                  <label class="sb-label" for="issue-key-name">Key 名称备注</label>
+                  <input id="issue-key-name" type="text" class="sb-input" value="本地研发调试 Key" maxlength="64" placeholder="如：CI 评测脚本 / 本地 IDE">
+                  <span class="sb-hint">对应 api_keys.name（VARCHAR(64)），便于后台识别与审计。</span>
+                </div>
+              </div>
+              <div class="sb-alert sb-alert--info">
+                <div class="sb-alert__icon">
+                  <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+                </div>
+                <div class="sb-alert__content">
+                  <div class="sb-alert__title">无 Key 级模型白名单，自动继承用户组权限</div>
+                  <div class="sb-alert__desc">模型访问范围完全由所选用户所属用户组的 <code>group_models</code> 挂载列表与启用状态决定（GET /v1/models 亦按此过滤）；若需调整该 Key 可用模型，请调整其用户或用户组挂载。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div data-sb-secret-reveal hidden>
+            <div class="sb-secret-box">
+              <div class="sb-secret-box__head">
+                <span>签发成功 · 请立即复制完整网关 Key</span>
+                <span class="sb-badge sb-badge--warning sb-badge--sm">仅此一次展示</span>
+              </div>
+              <div class="sb-secret-box__value">
+                <span data-sb-secret-value>sb-live-00000000000000000000000000000000</span>
+                <button type="button" class="sb-copy-btn" data-sb-secret-copy data-sb-copy=""><span data-sb-copy-label>复制</span></button>
+              </div>
+              <p class="sb-secret-box__warn"><strong>明文仅展示一次，服务端仅存 SHA-256 哈希</strong>（api_keys.key_hash CHAR(64)）与识别前缀（key_prefix）。关闭本窗口后明文将从页面销毁，无法找回；如遗失请重新签发并停用旧 Key。</p>
+            </div>
+            <div class="sb-preview-well" style="margin-top: var(--sb-space-3);">
+              <span class="sb-text-xs sb-text-muted">调用示例：</span>
+              <code class="sb-mono sb-text-xs">Authorization: Bearer sb-live-…（替换上方完整明文）</code>
+            </div>
+          </div>
+        </div>
+        <div class="sb-modal__footer">
+          <button type="button" class="sb-btn sb-btn--ghost" data-sb-modal-close>取消</button>
+          <button type="button" class="sb-btn sb-btn--primary" data-sb-issue-key-btn>确认签发</button>
+          <button type="button" class="sb-btn sb-btn--primary" data-sb-key-done-btn data-sb-modal-close hidden>完成并关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. 单次使用记录详情抽屉 -->
+    <div id="drawer-record-detail" class="sb-drawer-backdrop" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="drawer-record-detail-title">
+      <div class="sb-drawer">
+        <div class="sb-drawer__header">
+          <div>
+            <h2 id="drawer-record-detail-title" class="sb-drawer__title">单次调用详情</h2>
+            <p class="sb-text-xs sb-text-muted">usage_records 全字段视图（点击表格任意行打开）</p>
+          </div>
+          <button type="button" class="sb-btn sb-btn--ghost sb-btn--icon sb-btn--sm" data-sb-drawer-close aria-label="关闭抽屉">
+            <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="sb-drawer__body">
+          <div class="sb-row sb-row--sm">
+            <span class="sb-disposition sb-disposition--queued"><span class="sb-dot sb-dot--queued"></span>排队后放行</span>
+            <span class="sb-http sb-http--2xx">200</span>
+            <span class="sb-badge sb-badge--outline sb-badge--sm sb-mono">claude-3.7-sonnet</span>
+          </div>
+          <div class="sb-kv-list">
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">request_id</div><div class="sb-kv-val sb-mono">8b14e07d-9a3f-4c2e-b1d6-02f5a7c91e04</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">instance_id</div><div class="sb-kv-val sb-mono">gw-node-02</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">created_at</div><div class="sb-kv-val sb-mono">2026-12-27 12:24:15.083 (+08:00)</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">disposition</div><div class="sb-kv-val sb-mono">queued_allow</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">reject_reason</div><div class="sb-kv-val sb-mono">NULL（—）</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">trigger_condition</div><div class="sb-kv-val"><span class="sb-reason"><span class="sb-reason__prefix">触</span>group_tpm_full</span></div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">queue_wait_ms</div><div class="sb-kv-val sb-mono">1,840 ms（LiteTopic q:gw-node-02:1:1:1088）</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">exec_duration_ms</div><div class="sb-kv-val sb-mono">4,612 ms</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">reasoning_effort</div><div class="sb-kv-val"><span class="sb-badge sb-badge--accent sb-badge--sm sb-mono">medium</span></div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">input_tokens</div><div class="sb-kv-val sb-mono">3,020（含 cached_input_tokens = 1,200 · 39.7%）</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">output_tokens</div><div class="sb-kv-val sb-mono">512（采信上游 usage.completion_tokens）</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">cost_usd</div><div class="sb-kv-val sb-mono" style="color: var(--sb-quota-text); font-weight: 600;">$0.013500（按入/缓/出三档单价结算）</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">upstream_stopped</div><div class="sb-kv-val sb-mono">NULL（正常流完未中断）</div></div>
+            <div class="sb-kv-row"><div class="sb-kv-key sb-mono">is_success</div><div class="sb-kv-val sb-mono">1（outcome_class = upstream_ok）</div></div>
+          </div>
+          <div class="sb-card sb-card--subtle">
+            <div class="sb-card__body" style="padding: var(--sb-space-3); gap: var(--sb-space-2);">
+              <span class="sb-text-xs" style="font-weight: 600;">关联维度与美元花费扣减</span>
+              <p class="sb-text-xs sb-text-muted">用户：陈晨 (user_id=1088) · Key 前缀：<code class="sb-mono">sb-3c71••••</code> (api_key_id=12) · 用户组：核心研发组 (group_id=1) · 供应商：OpenRouter (provider_id=1)</p>
+              <p class="sb-text-xs sb-text-muted">TPM 结算（release_and_settle.lua）：预占 3,020 + maxOutputTokens，结束后按 actualTokens = 3,532 多退少补；美元额度扣减 HINCRBY shoebill:user_quota:1088 quota_used_micro 13500（$0.013500）并经 topic_user_quota FIFO 异步回写 MySQL。403 #100005 仅附带 remaining_quota_usd 与 reset_time（无 type 字段）。</p>
+            </div>
+          </div>
+        </div>
+        <div class="sb-drawer__footer">
+          <button type="button" class="sb-btn sb-btn--secondary" data-sb-drawer-close>关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. 编辑模型总容量抽屉 -->
+    <div id="drawer-model-edit" class="sb-drawer-backdrop" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="drawer-model-edit-title">
+      <div class="sb-drawer">
+        <div class="sb-drawer__header">
+          <div>
+            <h2 id="drawer-model-edit-title" class="sb-drawer__title">编辑模型总容量配置</h2>
+            <p class="sb-text-xs sb-text-muted">models 表 · 保存后广播 config:reload 热更新各实例快照</p>
+          </div>
+          <button type="button" class="sb-btn sb-btn--ghost sb-btn--icon sb-btn--sm" data-sb-drawer-close aria-label="关闭抽屉">
+            <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="sb-drawer__body">
+          <div class="sb-field">
+            <label class="sb-label" for="edit-model-code">model_code（对外模型唯一标识）</label>
+            <input id="edit-model-code" type="text" class="sb-input sb-mono" value="claude-3.7-sonnet">
+          </div>
+          <div class="sb-field">
+            <label class="sb-label" for="edit-upstream-model">upstream_model（上游真实模型名）</label>
+            <input id="edit-upstream-model" type="text" class="sb-input sb-mono" value="anthropic/claude-3.7-sonnet">
+          </div>
+          <div class="sb-form-grid">
+            <div class="sb-field">
+              <label class="sb-label" for="edit-total-conc">total_concurrency（总并发 ≥ 1）</label>
+              <input id="edit-total-conc" type="number" class="sb-input sb-mono" value="80" min="1">
+            </div>
+            <div class="sb-field">
+              <label class="sb-label" for="edit-max-output">max_output_tokens（估算默认输出）</label>
+              <input id="edit-max-output" type="number" class="sb-input sb-mono" value="8192" min="1">
+            </div>
+            <div class="sb-field sb-form-grid--full">
+              <label class="sb-label">total_rpm（每分钟请求上限 · NULL 表示不限）</label>
+              <div class="sb-input-group">
+                <input type="number" class="sb-input" value="1200" min="1" placeholder="0">
+                <span class="sb-input-addon">RPM</span>
+                <button type="button" class="sb-unlimited-toggle" data-sb-unlimited-toggle aria-pressed="false">不限</button>
+              </div>
+            </div>
+            <div class="sb-field sb-form-grid--full">
+              <label class="sb-label">total_tpm（每分钟 Token 上限 · 连续令牌桶回填）</label>
+              <div class="sb-input-group">
+                <input type="number" class="sb-input" value="1000000" min="1" placeholder="0">
+                <span class="sb-input-addon">TPM</span>
+                <button type="button" class="sb-unlimited-toggle" data-sb-unlimited-toggle aria-pressed="false">不限</button>
+              </div>
+            </div>
+            <div class="sb-field">
+              <label class="sb-label" for="edit-max-exec">max_exec_seconds（执行超时，默认 600）</label>
+              <input id="edit-max-exec" type="number" class="sb-input sb-mono" value="600" min="1">
+            </div>
+            <div class="sb-field">
+              <label class="sb-label" for="edit-max-wait">max_wait_seconds（排队上限，≤ 600）</label>
+              <input id="edit-max-wait" type="number" class="sb-input sb-mono" value="60" min="1" max="600">
+            </div>
+            <div class="sb-field sb-form-grid--full">
+              <label class="sb-label" for="edit-def-user-conc">default_user_concurrency（组内单用户默认并发，最小 1）</label>
+              <input id="edit-def-user-conc" type="number" class="sb-input sb-mono" value="20" min="1">
+            </div>
+            <div class="sb-field sb-form-grid--full">
+              <div class="sb-row" style="justify-content: space-between;">
+                <label class="sb-label">模型单价（USD / 1M Tokens）</label>
+                <span class="sb-text-2xs sb-text-muted sb-mono">DECIMAL(24,6) · 基准 $1.00</span>
+              </div>
+              <div class="sb-grid sb-grid--3" style="margin-top: var(--sb-space-1);">
+                <div class="sb-input-group">
+                  <input type="number" class="sb-input" value="3" min="0" step="any" aria-label="输入单价">
+                  <span class="sb-input-addon">入 $</span>
+                </div>
+                <div class="sb-input-group">
+                  <input type="number" class="sb-input" value="0.3" min="0" step="any" aria-label="缓存命中输入单价">
+                  <span class="sb-input-addon">缓 $</span>
+                </div>
+                <div class="sb-input-group">
+                  <input type="number" class="sb-input" value="15" min="0" step="any" aria-label="输出单价">
+                  <span class="sb-input-addon">出 $</span>
+                </div>
+              </div>
+              <p class="sb-text-2xs sb-text-muted" style="margin-top: var(--sb-space-1);">按供应商实际单价填写（最多 6 位小数，全填 0 表示免费模型）。参考：GPT-4.1 $2 / $0.5 / $8、Claude Sonnet 4 $3 / $0.3 / $15。</p>
+            </div>
+          </div>
+          <div class="sb-alert sb-alert--warning">
+            <div class="sb-alert__content">
+              <div class="sb-alert__title">下调总容量不会自动改写已挂载组的 capacity_percent</div>
+              <div class="sb-alert__desc">各组并发 / RPM / TPM 按新总量实时折算；若下调 total_concurrency 或收紧 TPM，已处于排队中的请求将继续受 max_wait_seconds 与队头预留规则保护。</div>
+            </div>
+          </div>
+        </div>
+        <div class="sb-drawer__footer">
+          <button type="button" class="sb-btn sb-btn--ghost" data-sb-drawer-close>取消</button>
+          <button type="button" class="sb-btn sb-btn--primary" data-sb-drawer-close>保存并热更新</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. 停用网关 Key 二次确认框 -->
+    <div id="modal-confirm-disable" class="sb-modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="modal-confirm-disable-title">
+      <div class="sb-modal sb-modal--sm">
+        <div class="sb-modal__header">
+          <h2 id="modal-confirm-disable-title" class="sb-modal__title">确认停用网关 Key？</h2>
+          <button type="button" class="sb-btn sb-btn--ghost sb-btn--icon sb-btn--sm" data-sb-modal-close aria-label="关闭弹窗">
+            <svg class="sb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="sb-modal__body">
+          <p class="sb-text-sm">即将停用 Key <code class="sb-key-cell__code">sb-9f2a••••</code>（研发主力 Key · 所属用户张伟）。</p>
+          <div class="sb-alert sb-alert--warning">
+            <div class="sb-alert__content">
+              <div class="sb-alert__title">停用立即生效（经 config:reload 广播）</div>
+              <div class="sb-alert__desc">停用后该 Key 的新请求将直接返回 <span class="sb-http sb-http--4xx">401</span> <code>invalid_api_key</code>；不影响该用户其他 Key，历史使用记录与用户额度均保留。</div>
+            </div>
+          </div>
+        </div>
+        <div class="sb-modal__footer">
+          <button type="button" class="sb-btn sb-btn--ghost" data-sb-modal-close>取消</button>
+          <button type="button" class="sb-btn sb-btn--danger" data-sb-modal-close>PATCH 停用 Key</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="./shoebill-ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,255 @@
+/* ==========================================================================
+   Shoebill Gateway UI — Layer 0: Design Tokens
+   Aesthetic: Minimalist Precision Ops Console (Light-first + Dark dual theme)
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --sb-bg-canvas: #F7F8FA;
+  --sb-bg-surface: #FFFFFF;
+  --sb-bg-subtle: #F1F3F6;
+  --sb-bg-hover: #ECEFF4;
+  --sb-bg-sidebar: #FAFBFC;
+  --sb-bg-header: rgba(255, 255, 255, 0.88);
+  --sb-bg-elevated: #FFFFFF;
+  --sb-bg-tooltip: #0F172A;
+  --sb-ring-offset: #FFFFFF;
+
+  /* Borders */
+  --sb-border-subtle: #EAEEF4;
+  --sb-border-default: #DDE3EC;
+  --sb-border-strong: #C5CFDD;
+
+  /* Text / Ink */
+  --sb-text-primary: #0F172A;
+  --sb-text-secondary: #475569;
+  --sb-text-muted: #7B8798;
+  --sb-text-inverse: #FFFFFF;
+
+  /* Brand Accent */
+  --sb-accent: #2563EB;
+  --sb-accent-hover: #1D4ED8;
+  --sb-accent-soft: rgba(37, 99, 235, 0.08);
+  --sb-accent-border: rgba(37, 99, 235, 0.24);
+
+  /* Semantic Status 1: Success (直接放行 / 健康 / 启用) */
+  --sb-success: #059669;
+  --sb-success-soft: #ECFDF5;
+  --sb-success-border: #A7F3D0;
+  --sb-success-text: #047857;
+
+  /* Semantic Status 2: Queued / Info (排队后放行 / 排队中 / 信息) */
+  --sb-queued: #0284C7;
+  --sb-queued-soft: #F0F9FF;
+  --sb-queued-border: #BAE6FD;
+  --sb-queued-text: #0369A1;
+
+  /* Semantic Status 3: Warning (上游 429 自动降容 / 接近上限 / 执行超时 504) */
+  --sb-warning: #D97706;
+  --sb-warning-soft: #FFFBEB;
+  --sb-warning-border: #FDE68A;
+  --sb-warning-text: #B45309;
+
+  /* Semantic Status 4: Danger (拒绝 429/401/404/502 / 排队超时 / 排队已满 / 单次超容量 / 上游限流) */
+  --sb-danger: #DC2626;
+  --sb-danger-soft: #FEF2F2;
+  --sb-danger-border: #FECACA;
+  --sb-danger-text: #B91C1C;
+
+  /* Semantic Status 5: Quota (额度不足 403 / 额度池独立色 — 严格区分于限流) */
+  --sb-quota: #7C3AED;
+  --sb-quota-soft: #F5F3FF;
+  --sb-quota-border: #DDD6FE;
+  --sb-quota-text: #6D28D9;
+
+  /* Semantic Status 6: Neutral (调用方取消 / 停用 / 不限 / 未分配) */
+  --sb-neutral: #475569;
+  --sb-neutral-soft: #F1F5F9;
+  --sb-neutral-border: #CBD5E1;
+  --sb-neutral-text: #334155;
+
+  /* Chart / User Group Series Colors */
+  --sb-series-1: #2563EB;
+  --sb-series-2: #0EA5E9;
+  --sb-series-3: #10B981;
+  --sb-series-4: #8B5CF6;
+  --sb-series-5: #F59E0B;
+  --sb-series-6: #64748B;
+
+  /* Elevation & Overlay */
+  --sb-backdrop: rgba(15, 23, 42, 0.36);
+  --sb-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --sb-shadow-popover: 0 4px 14px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --sb-shadow-modal: 0 16px 40px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+  --sb-hatch-warning: repeating-linear-gradient(
+    -45deg,
+    rgba(217, 119, 6, 0.12),
+    rgba(217, 119, 6, 0.12) 4px,
+    rgba(217, 119, 6, 0.03) 4px,
+    rgba(217, 119, 6, 0.03) 8px
+  );
+  --sb-hatch-unalloc: repeating-linear-gradient(
+    -45deg,
+    rgba(148, 163, 184, 0.14),
+    rgba(148, 163, 184, 0.14) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --sb-bg-canvas: #0B0D11;
+  --sb-bg-surface: #12151B;
+  --sb-bg-subtle: #191D26;
+  --sb-bg-hover: #202633;
+  --sb-bg-sidebar: #0E1015;
+  --sb-bg-header: rgba(18, 21, 27, 0.88);
+  --sb-bg-elevated: #171B24;
+  --sb-bg-tooltip: #F1F5F9;
+  --sb-ring-offset: #12151B;
+
+  /* Borders */
+  --sb-border-subtle: #1E2330;
+  --sb-border-default: #282F3F;
+  --sb-border-strong: #3B455B;
+
+  /* Text / Ink */
+  --sb-text-primary: #F1F5F9;
+  --sb-text-secondary: #94A3B8;
+  --sb-text-muted: #64748B;
+  --sb-text-inverse: #0B0D11;
+
+  /* Brand Accent */
+  --sb-accent: #3B82F6;
+  --sb-accent-hover: #60A5FA;
+  --sb-accent-soft: rgba(59, 130, 246, 0.14);
+  --sb-accent-border: rgba(59, 130, 246, 0.34);
+
+  /* Semantic Status 1: Success */
+  --sb-success: #34D399;
+  --sb-success-soft: rgba(16, 185, 129, 0.14);
+  --sb-success-border: rgba(52, 211, 153, 0.32);
+  --sb-success-text: #6EE7B7;
+
+  /* Semantic Status 2: Queued / Info */
+  --sb-queued: #38BDF8;
+  --sb-queued-soft: rgba(56, 189, 248, 0.14);
+  --sb-queued-border: rgba(56, 189, 248, 0.32);
+  --sb-queued-text: #7DD3FC;
+
+  /* Semantic Status 3: Warning */
+  --sb-warning: #FBBF24;
+  --sb-warning-soft: rgba(245, 158, 11, 0.14);
+  --sb-warning-border: rgba(251, 191, 36, 0.32);
+  --sb-warning-text: #FCD34D;
+
+  /* Semantic Status 4: Danger */
+  --sb-danger: #F87171;
+  --sb-danger-soft: rgba(239, 68, 68, 0.14);
+  --sb-danger-border: rgba(248, 113, 113, 0.32);
+  --sb-danger-text: #FCA5A5;
+
+  /* Semantic Status 5: Quota */
+  --sb-quota: #A78BFA;
+  --sb-quota-soft: rgba(139, 92, 246, 0.14);
+  --sb-quota-border: rgba(167, 139, 250, 0.32);
+  --sb-quota-text: #C4B5FD;
+
+  /* Semantic Status 6: Neutral */
+  --sb-neutral: #94A3B8;
+  --sb-neutral-soft: rgba(148, 163, 184, 0.14);
+  --sb-neutral-border: rgba(148, 163, 184, 0.28);
+  --sb-neutral-text: #CBD5E1;
+
+  /* Chart / User Group Series Colors */
+  --sb-series-1: #3B82F6;
+  --sb-series-2: #38BDF8;
+  --sb-series-3: #34D399;
+  --sb-series-4: #A78BFA;
+  --sb-series-5: #FBBF24;
+  --sb-series-6: #94A3B8;
+
+  /* Elevation & Overlay */
+  --sb-backdrop: rgba(0, 0, 0, 0.62);
+  --sb-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --sb-shadow-popover: 0 8px 20px rgba(0, 0, 0, 0.42), 0 1px 4px rgba(0, 0, 0, 0.24);
+  --sb-shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.56), 0 6px 16px rgba(0, 0, 0, 0.36);
+  --sb-hatch-warning: repeating-linear-gradient(
+    -45deg,
+    rgba(251, 191, 36, 0.18),
+    rgba(251, 191, 36, 0.18) 4px,
+    rgba(251, 191, 36, 0.04) 4px,
+    rgba(251, 191, 36, 0.04) 8px
+  );
+  --sb-hatch-unalloc: repeating-linear-gradient(
+    -45deg,
+    rgba(148, 163, 184, 0.16),
+    rgba(148, 163, 184, 0.16) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
+/* Theme-invariant Scale Tokens */
+:root {
+  /* Typography */
+  --sb-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --sb-font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  --sb-text-2xs: 11px;
+  --sb-text-xs: 12px;
+  --sb-text-sm: 13px;
+  --sb-text-base: 14px;
+  --sb-text-md: 16px;
+  --sb-text-lg: 18px;
+  --sb-text-xl: 22px;
+  --sb-text-2xl: 28px;
+
+  --sb-lh-tight: 1.25;
+  --sb-lh-base: 1.5;
+  --sb-lh-relaxed: 1.65;
+
+  /* Spacing (4px grid) */
+  --sb-space-1: 4px;
+  --sb-space-2: 8px;
+  --sb-space-3: 12px;
+  --sb-space-4: 16px;
+  --sb-space-5: 20px;
+  --sb-space-6: 24px;
+  --sb-space-8: 32px;
+  --sb-space-10: 40px;
+  --sb-space-12: 48px;
+
+  /* Radii */
+  --sb-radius-xs: 4px;
+  --sb-radius-sm: 6px;
+  --sb-radius-md: 8px;
+  --sb-radius-lg: 10px;
+  --sb-radius-pill: 9999px;
+
+  /* Layout & Control Dimensions */
+  --sb-sidebar-w: 232px;
+  --sb-topbar-h: 56px;
+  --sb-max-w: 1440px;
+  --sb-control-h-sm: 26px;
+  --sb-control-h-md: 32px;
+  --sb-control-h-lg: 36px;
+
+  /* Z-Index */
+  --sb-z-sticky: 20;
+  --sb-z-sidebar: 30;
+  --sb-z-dropdown: 40;
+  --sb-z-modal: 60;
+  --sb-z-toast: 80;
+
+  /* Motion */
+  --sb-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --sb-dur-fast: 120ms;
+  --sb-dur-base: 180ms;
+}

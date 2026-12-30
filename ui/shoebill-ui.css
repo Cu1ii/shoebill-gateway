@@ -1,0 +1,10 @@
+/* ==========================================================================
+   Shoebill Gateway UI — Single Entry Stylesheet
+   Strict Cascade Order: Tokens -> Base -> Layout -> Primitives -> Domain
+   ========================================================================== */
+
+@import "./tokens.css";
+@import "./base.css";
+@import "./layout.css";
+@import "./primitives.css";
+@import "./domain.css";
