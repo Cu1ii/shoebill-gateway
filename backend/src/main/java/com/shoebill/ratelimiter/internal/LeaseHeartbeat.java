@@ -1,0 +1,120 @@
+package com.shoebill.ratelimiter.internal;
+
+import com.shoebill.ratelimiter.LeaseHandle;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+final class LeaseHeartbeat {
+
+    private static final Logger log = LoggerFactory.getLogger(LeaseHeartbeat.class);
+    private static final int MAX_BATCH_PAIRS = 500;
+
+    private final ConcurrentHashMap<String, LeaseHandle> activeFormalLeases = new ConcurrentHashMap<>();
+    private final LuaScriptExecutor luaExecutor;
+    private final long leaseTtlMs;
+    private final long heartbeatIntervalMs;
+    private final ScheduledExecutorService scheduler;
+
+    LeaseHeartbeat(LuaScriptExecutor luaExecutor, long leaseTtlMs, long heartbeatIntervalMs) {
+        this.luaExecutor = luaExecutor;
+        this.leaseTtlMs = leaseTtlMs;
+        this.heartbeatIntervalMs = heartbeatIntervalMs;
+        AtomicInteger seq = new AtomicInteger(1);
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = Thread.ofPlatform().daemon(true).name("shoebill-lease-hb-" + seq.getAndIncrement()).unstarted(r);
+            return t;
+        });
+    }
+
+    void start() {
+        scheduler.scheduleAtFixedRate(
+                this::renewAllOnce,
+                heartbeatIntervalMs,
+                heartbeatIntervalMs,
+                TimeUnit.MILLISECONDS
+        );
+    }
+
+    void register(LeaseHandle lease) {
+        if (lease != null) {
+            activeFormalLeases.put(lease.requestId(), lease);
+        }
+    }
+
+    void unregister(String requestId) {
+        if (requestId != null) {
+            activeFormalLeases.remove(requestId);
+        }
+    }
+
+    int renewBatch(List<LeaseHandle> handles) {
+        if (handles == null || handles.isEmpty()) {
+            return 0;
+        }
+        int totalRenewed = 0;
+        for (int start = 0; start < handles.size(); start += MAX_BATCH_PAIRS) {
+            int end = Math.min(handles.size(), start + MAX_BATCH_PAIRS);
+            List<LeaseHandle> sub = handles.subList(start, end);
+            totalRenewed += executeSingleBatch(sub);
+        }
+        return totalRenewed;
+    }
+
+    private int executeSingleBatch(List<LeaseHandle> batch) {
+        Map<String, Integer> keyIndex = new LinkedHashMap<>();
+        List<Object> keys = new ArrayList<>();
+        List<Object> args = new ArrayList<>(1 + batch.size() * 4);
+        args.add(String.valueOf(leaseTtlMs));
+        for (LeaseHandle handle : batch) {
+            String uKey = RedisKeys.userConc(handle.userId(), handle.groupId(), handle.modelId());
+            String gKey = RedisKeys.groupConc(handle.groupId(), handle.modelId());
+            int uIdx = indexOfKey(keyIndex, keys, uKey);
+            int gIdx = indexOfKey(keyIndex, keys, gKey);
+            args.add(String.valueOf(uIdx));
+            args.add(handle.requestId());
+            args.add(String.valueOf(gIdx));
+            args.add(handle.requestId());
+        }
+        long renewed = luaExecutor.evalInteger(LuaScriptExecutor.RENEW_LEASES, keys, args.toArray());
+        return (int) renewed;
+    }
+
+    private static int indexOfKey(Map<String, Integer> keyIndex, List<Object> keys, String key) {
+        Integer existing = keyIndex.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        int idx = keys.size() + 1;
+        keys.add(key);
+        keyIndex.put(key, idx);
+        return idx;
+    }
+
+    private void renewAllOnce() {
+        try {
+            if (activeFormalLeases.isEmpty()) {
+                return;
+            }
+            List<LeaseHandle> snapshot = new ArrayList<>(activeFormalLeases.values());
+            int renewed = renewBatch(snapshot);
+            if (log.isDebugEnabled()) {
+                log.debug("Renewed {} lease entries for {} active requests", renewed, snapshot.size());
+            }
+        } catch (Exception ex) {
+            log.warn("Lease heartbeat renewal failed, will retry next interval: {}", ex.getMessage());
+        }
+    }
+
+    void stop() {
+        scheduler.shutdownNow();
+    }
+}

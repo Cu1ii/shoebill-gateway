@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.gateway.mapper.ApiKeyMapper">
+
+    <resultMap id="ApiKeyResultMap" type="com.shoebill.gateway.mapper.entity.ApiKeyRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="user_id" property="userId" jdbcType="BIGINT"/>
+        <result column="name" property="name" jdbcType="VARCHAR"/>
+        <result column="key_prefix" property="keyPrefix" jdbcType="VARCHAR"/>
+        <result column="key_hash" property="keyHash" jdbcType="CHAR"/>
+        <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAll" resultMap="ApiKeyResultMap">
+        SELECT id, user_id, name, key_prefix, key_hash, status, create_time, update_time
+        FROM api_keys
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectAllActive" resultMap="ApiKeyResultMap">
+        SELECT id, user_id, name, key_prefix, key_hash, status, create_time, update_time
+        FROM api_keys
+        WHERE status = 'active'
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectAllNonDeleted" resultMap="ApiKeyResultMap">
+        SELECT id, user_id, name, key_prefix, key_hash, status, create_time, update_time
+        FROM api_keys
+        WHERE status != 'deleted'
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectById" resultMap="ApiKeyResultMap">
+        SELECT id, user_id, name, key_prefix, key_hash, status, create_time, update_time
+        FROM api_keys
+        WHERE id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectByHash" resultMap="ApiKeyResultMap">
+        SELECT id, user_id, name, key_prefix, key_hash, status, create_time, update_time
+        FROM api_keys
+        WHERE key_hash = #{keyHash,jdbcType=CHAR}
+    </select>
+
+    <insert id="insert" parameterType="com.shoebill.gateway.mapper.entity.ApiKeyRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO api_keys (user_id, name, key_prefix, key_hash, status, create_time, update_time)
+        VALUES (#{userId,jdbcType=BIGINT}, #{name,jdbcType=VARCHAR}, #{keyPrefix,jdbcType=VARCHAR},
+                #{keyHash,jdbcType=CHAR}, #{status,jdbcType=VARCHAR},
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="updateStatusById">
+        UPDATE api_keys
+        SET status = #{status,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+</mapper>

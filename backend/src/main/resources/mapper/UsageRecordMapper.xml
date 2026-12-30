@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.gateway.mapper.UsageRecordMapper">
+
+    <resultMap id="UsageRecordResultMap" type="com.shoebill.gateway.mapper.entity.UsageRecordRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="request_id" property="requestId" jdbcType="VARCHAR"/>
+        <result column="api_key_id" property="apiKeyId" jdbcType="BIGINT"/>
+        <result column="user_id" property="userId" jdbcType="BIGINT"/>
+        <result column="group_id" property="groupId" jdbcType="BIGINT"/>
+        <result column="provider_id" property="providerId" jdbcType="BIGINT"/>
+        <result column="model_id" property="modelId" jdbcType="BIGINT"/>
+        <result column="model_code" property="modelCode" jdbcType="VARCHAR"/>
+        <result column="reasoning_effort" property="reasoningEffort" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="finish_time" property="finishTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="disposition" property="disposition" jdbcType="VARCHAR"/>
+        <result column="reject_reason" property="rejectReason" jdbcType="VARCHAR"/>
+        <result column="trigger_condition" property="triggerCondition" jdbcType="VARCHAR"/>
+        <result column="queue_wait_ms" property="queueWaitMs" jdbcType="BIGINT"/>
+        <result column="exec_duration_ms" property="execDurationMs" jdbcType="BIGINT"/>
+        <result column="input_tokens" property="inputTokens" jdbcType="BIGINT"/>
+        <result column="cached_input_tokens" property="cachedInputTokens" jdbcType="BIGINT"/>
+        <result column="output_tokens" property="outputTokens" jdbcType="BIGINT"/>
+        <result column="cost_usd" property="costUsd" jdbcType="DECIMAL"/>
+        <result column="upstream_stopped" property="upstreamStopped" jdbcType="TINYINT"/>
+        <result column="is_success" property="isSuccess" jdbcType="TINYINT"/>
+        <result column="instance_id" property="instanceId" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, request_id, api_key_id, user_id, group_id, provider_id, model_id, model_code, reasoning_effort,
+        create_time, finish_time, disposition, reject_reason, trigger_condition,
+        queue_wait_ms, exec_duration_ms, input_tokens, cached_input_tokens, output_tokens, cost_usd,
+        upstream_stopped, is_success, instance_id
+    </sql>
+
+    <sql id="InsertColumns">
+        request_id, api_key_id, user_id, group_id, provider_id, model_id, model_code, reasoning_effort,
+        create_time, finish_time, disposition, reject_reason, trigger_condition,
+        queue_wait_ms, exec_duration_ms, input_tokens, cached_input_tokens, output_tokens, cost_usd,
+        upstream_stopped, is_success, instance_id
+    </sql>
+
+    <sql id="RowValues">
+        #{r.requestId,jdbcType=VARCHAR}, #{r.apiKeyId,jdbcType=BIGINT}, #{r.userId,jdbcType=BIGINT},
+        #{r.groupId,jdbcType=BIGINT}, #{r.providerId,jdbcType=BIGINT}, #{r.modelId,jdbcType=BIGINT},
+        #{r.modelCode,jdbcType=VARCHAR}, #{r.reasoningEffort,jdbcType=VARCHAR}, #{r.createTime,jdbcType=TIMESTAMP}, #{r.finishTime,jdbcType=TIMESTAMP},
+        #{r.disposition,jdbcType=VARCHAR}, #{r.rejectReason,jdbcType=VARCHAR}, #{r.triggerCondition,jdbcType=VARCHAR},
+        #{r.queueWaitMs,jdbcType=BIGINT}, #{r.execDurationMs,jdbcType=BIGINT}, #{r.inputTokens,jdbcType=BIGINT},
+        #{r.cachedInputTokens,jdbcType=BIGINT}, #{r.outputTokens,jdbcType=BIGINT}, #{r.costUsd,jdbcType=DECIMAL},
+        #{r.upstreamStopped,jdbcType=TINYINT}, #{r.isSuccess,jdbcType=TINYINT}, #{r.instanceId,jdbcType=VARCHAR}
+    </sql>
+
+    <insert id="insert" parameterType="com.shoebill.gateway.mapper.entity.UsageRecordRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO usage_records (<include refid="InsertColumns"/>)
+        VALUES (#{requestId,jdbcType=VARCHAR}, #{apiKeyId,jdbcType=BIGINT}, #{userId,jdbcType=BIGINT},
+                #{groupId,jdbcType=BIGINT}, #{providerId,jdbcType=BIGINT}, #{modelId,jdbcType=BIGINT},
+                #{modelCode,jdbcType=VARCHAR}, #{reasoningEffort,jdbcType=VARCHAR}, #{createTime,jdbcType=TIMESTAMP}, #{finishTime,jdbcType=TIMESTAMP},
+                #{disposition,jdbcType=VARCHAR}, #{rejectReason,jdbcType=VARCHAR}, #{triggerCondition,jdbcType=VARCHAR},
+                #{queueWaitMs,jdbcType=BIGINT}, #{execDurationMs,jdbcType=BIGINT}, #{inputTokens,jdbcType=BIGINT},
+                #{cachedInputTokens,jdbcType=BIGINT}, #{outputTokens,jdbcType=BIGINT}, #{costUsd,jdbcType=DECIMAL},
+                #{upstreamStopped,jdbcType=TINYINT}, #{isSuccess,jdbcType=TINYINT}, #{instanceId,jdbcType=VARCHAR})
+    </insert>
+
+    <insert id="insertBatch" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO usage_records (<include refid="InsertColumns"/>)
+        VALUES
+        <foreach collection="list" item="r" separator=",">
+            (<include refid="RowValues"/>)
+        </foreach>
+    </insert>
+
+    <sql id="FilterWhere">
+        <where>
+            <if test="startTime != null">
+                AND create_time &gt;= #{startTime,jdbcType=TIMESTAMP}
+            </if>
+            <if test="endTime != null">
+                AND create_time &lt;= #{endTime,jdbcType=TIMESTAMP}
+            </if>
+            <if test="apiKeyId != null">
+                AND api_key_id = #{apiKeyId,jdbcType=BIGINT}
+            </if>
+            <if test="userId != null">
+                AND user_id = #{userId,jdbcType=BIGINT}
+            </if>
+            <if test="groupId != null">
+                AND group_id = #{groupId,jdbcType=BIGINT}
+            </if>
+            <if test="modelId != null">
+                AND model_id = #{modelId,jdbcType=BIGINT}
+            </if>
+            <if test="disposition != null and disposition != ''">
+                AND disposition = #{disposition,jdbcType=VARCHAR}
+            </if>
+            <if test="rejectReason != null and rejectReason != ''">
+                AND reject_reason = #{rejectReason,jdbcType=VARCHAR}
+            </if>
+            <if test="triggerCondition != null and triggerCondition != ''">
+                AND trigger_condition = #{triggerCondition,jdbcType=VARCHAR}
+            </if>
+            <if test="reasoningEffort != null and reasoningEffort != ''">
+                <choose>
+                    <when test="reasoningEffort == '__none__'">
+                        AND reasoning_effort IS NULL
+                    </when>
+                    <otherwise>
+                        AND reasoning_effort = #{reasoningEffort,jdbcType=VARCHAR}
+                    </otherwise>
+                </choose>
+            </if>
+            <if test="search != null and search != ''">
+                AND (
+                    request_id LIKE CONCAT('%', #{search,jdbcType=VARCHAR}, '%')
+                    OR model_code LIKE CONCAT('%', #{search,jdbcType=VARCHAR}, '%')
+                    OR reasoning_effort LIKE CONCAT('%', #{search,jdbcType=VARCHAR}, '%')
+                    <if test="matchedUserIds != null and matchedUserIds.size() > 0">
+                        OR user_id IN
+                        <foreach collection="matchedUserIds" item="uid" open="(" separator="," close=")">
+                            #{uid,jdbcType=BIGINT}
+                        </foreach>
+                    </if>
+                    <if test="matchedApiKeyIds != null and matchedApiKeyIds.size() > 0">
+                        OR api_key_id IN
+                        <foreach collection="matchedApiKeyIds" item="kid" open="(" separator="," close=")">
+                            #{kid,jdbcType=BIGINT}
+                        </foreach>
+                    </if>
+                )
+            </if>
+        </where>
+    </sql>
+
+    <select id="selectPage" parameterType="com.shoebill.gateway.mapper.entity.UsageRecordQuery"
+            resultMap="UsageRecordResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM usage_records
+        <include refid="FilterWhere"/>
+        ORDER BY create_time DESC, id DESC
+        LIMIT #{offset,jdbcType=INTEGER}, #{pageSize,jdbcType=INTEGER}
+    </select>
+
+    <select id="countPage" parameterType="com.shoebill.gateway.mapper.entity.UsageRecordQuery" resultType="long">
+        SELECT COUNT(id)
+        FROM usage_records
+        <include refid="FilterWhere"/>
+    </select>
+
+    <select id="selectRecentSince" resultMap="UsageRecordResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM usage_records
+        WHERE create_time &gt;= #{since,jdbcType=TIMESTAMP}
+        ORDER BY create_time DESC, id DESC
+        LIMIT #{limit,jdbcType=INTEGER}
+    </select>
+</mapper>

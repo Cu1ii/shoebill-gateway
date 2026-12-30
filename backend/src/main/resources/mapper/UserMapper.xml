@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.gateway.mapper.UserMapper">
+
+    <resultMap id="UserResultMap" type="com.shoebill.gateway.mapper.entity.UserRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="name" property="name" jdbcType="VARCHAR"/>
+        <result column="group_id" property="groupId" jdbcType="BIGINT"/>
+        <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="quota_limit" property="quotaLimit" jdbcType="DECIMAL"/>
+        <result column="quota_period" property="quotaPeriod" jdbcType="VARCHAR"/>
+        <result column="quota_window_start_time" property="quotaWindowStartTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="quota_used" property="quotaUsed" jdbcType="DECIMAL"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAll" resultMap="UserResultMap">
+        SELECT id, name, group_id, status, quota_limit, quota_period, quota_window_start_time, quota_used, create_time, update_time
+        FROM users
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectById" resultMap="UserResultMap">
+        SELECT id, name, group_id, status, quota_limit, quota_period, quota_window_start_time, quota_used, create_time, update_time
+        FROM users
+        WHERE id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectByName" resultMap="UserResultMap">
+        SELECT id, name, group_id, status, quota_limit, quota_period, quota_window_start_time, quota_used, create_time, update_time
+        FROM users
+        WHERE name = #{name,jdbcType=VARCHAR}
+    </select>
+
+    <select id="countByGroupId" resultType="long">
+        SELECT COUNT(*)
+        FROM users
+        WHERE group_id = #{groupId,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectQuotaById" resultMap="UserResultMap">
+        SELECT id, quota_limit, quota_period, quota_window_start_time, quota_used
+        FROM users
+        WHERE id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <insert id="insert" parameterType="com.shoebill.gateway.mapper.entity.UserRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO users (name, group_id, status, quota_limit, quota_period, quota_window_start_time, quota_used, create_time, update_time)
+        VALUES (#{name,jdbcType=VARCHAR}, #{groupId,jdbcType=BIGINT}, #{status,jdbcType=VARCHAR},
+                #{quotaLimit,jdbcType=DECIMAL}, #{quotaPeriod,jdbcType=VARCHAR},
+                #{quotaWindowStartTime,jdbcType=TIMESTAMP}, #{quotaUsed,jdbcType=DECIMAL},
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="updateById" parameterType="com.shoebill.gateway.mapper.entity.UserRow">
+        UPDATE users
+        SET name = #{name,jdbcType=VARCHAR},
+            group_id = #{groupId,jdbcType=BIGINT},
+            status = #{status,jdbcType=VARCHAR},
+            quota_limit = #{quotaLimit,jdbcType=DECIMAL},
+            quota_period = #{quotaPeriod,jdbcType=VARCHAR},
+            quota_window_start_time = #{quotaWindowStartTime,jdbcType=TIMESTAMP},
+            quota_used = #{quotaUsed,jdbcType=DECIMAL},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <update id="updateQuotaConfig">
+        UPDATE users
+        SET quota_limit = #{quotaLimit,jdbcType=DECIMAL},
+            quota_period = #{quotaPeriod,jdbcType=VARCHAR},
+            quota_window_start_time = #{quotaWindowStartTime,jdbcType=TIMESTAMP},
+            quota_used = 0.000000,
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <update id="updateQuotaSnapshot">
+        UPDATE users
+        SET quota_window_start_time = #{windowStartTime,jdbcType=TIMESTAMP},
+            quota_used = #{quotaUsed,jdbcType=DECIMAL},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+          AND (quota_window_start_time IS NULL
+               OR quota_window_start_time &lt; #{windowStartTime,jdbcType=TIMESTAMP}
+               OR (quota_window_start_time = #{windowStartTime,jdbcType=TIMESTAMP}
+                   AND quota_used &lt; #{quotaUsed,jdbcType=DECIMAL}))
+    </update>
+</mapper>
