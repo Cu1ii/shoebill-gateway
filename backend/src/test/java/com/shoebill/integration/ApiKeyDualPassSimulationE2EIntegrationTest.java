@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shoebill.MockCorpusLoader;
 import com.shoebill.ShoebillApplication;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -27,6 +28,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -197,19 +199,24 @@ class ApiKeyDualPassSimulationE2EIntegrationTest {
         adminPost(GW1_BASE, "/admin/api/providers/" + providerUserSimId + "/keys",
                 Map.of("apiKey", "sk-e2e-usersim-upstream-02"));
 
+        int simKeyCount = MockCorpusLoader.resolveIntProp(MockCorpusLoader.KEY_COUNT_PROP, 10, 4, 200);
+        long scaledConc = Math.max(30L, simKeyCount * 2L);
+        long scaledRpm = Math.max(6000L, simKeyCount * 200L);
+        long scaledTpm = Math.max(1_000_000L, simKeyCount * 50_000L);
+
         provMapModelCode = RUN_TAG + "-provmap";
         provMapModelId = createModel(provMapModelCode, "upstream-provmap", providerMapId,
-                30L, 6000L, 1_000_000L, 10L, 256L, 30L, 5L,
+                scaledConc, scaledRpm, scaledTpm, 10L, 4096L, 30L, 5L,
                 new BigDecimal("1.0"), new BigDecimal("0.1"), new BigDecimal("2.0"));
 
         userSimModelCode = RUN_TAG + "-usersim";
         userSimModelId = createModel(userSimModelCode, "upstream-usersim", providerUserSimId,
-                30L, 6000L, 1_000_000L, 1L, 256L, 30L, 8L,
+                scaledConc, scaledRpm, scaledTpm, 1L, 4096L, 30L, 12L,
                 new BigDecimal("3.0"), new BigDecimal("0.3"), new BigDecimal("15.0"));
 
         groupBOnlyModelCode = RUN_TAG + "-grpb-only";
         groupBOnlyModelId = createModel(groupBOnlyModelCode, "upstream-grpb", providerUserSimId,
-                20L, 6000L, 1_000_000L, 5L, 256L, 30L, 5L,
+                scaledConc, scaledRpm, scaledTpm, 5L, 4096L, 30L, 8L,
                 new BigDecimal("1.0"), new BigDecimal("0.1"), new BigDecimal("2.0"));
 
         adminPut(GW1_BASE, "/admin/api/group-models", Map.of(
@@ -249,73 +256,84 @@ class ApiKeyDualPassSimulationE2EIntegrationTest {
     @Test
     @Order(1)
     void upstreamProviderKeyToMockAnswerDictionaryRoundRobinZeroLeakageAndHotDisable() throws Exception {
-        // 1. Register 6 fabricated upstream Provider Keys, each mapped directly to a unique mock answer
+        int providerKeyCount = MockCorpusLoader.resolveIntProp(MockCorpusLoader.PROVIDER_KEY_COUNT_PROP, 6, 4, 100);
+        List<String> corpus = MockCorpusLoader.loadConfiguredCorpus().orElse(List.of());
+
+        // 1. Register N fabricated upstream Provider Keys, each mapped directly to a unique mock answer
         List<Long> providerKeyIds = new ArrayList<>();
         List<String> providerKeys = new ArrayList<>();
-        for (int i = 1; i <= 6; i++) {
-            String pKey = "sk-e2e-provmap-key-0" + i;
+        for (int i = 1; i <= providerKeyCount; i++) {
+            String pKey = String.format("sk-e2e-provmap-key-%03d", i);
             providerKeys.add(pKey);
-            PROVIDER_KEY_MOCK_MAP.put(pKey, new MockReplySpec(
-                    "[PROV_KEY_0" + i + "] 渠道伪回答-" + i + "|verified",
-                    10L, 5L, 40L + i, 10L, 15L + i
-            ));
+            String answer = corpus.isEmpty()
+                    ? "[PROV_KEY_" + String.format("%02d", i) + "] 渠道伪回答-" + i + "|verified"
+                    : String.format("[CORPUS_PROV#%03d] %s", i, corpus.get((i - 1) % corpus.size()));
+            long compTok = corpus.isEmpty() ? (15L + i) : Math.max(10L, answer.length() / 3L);
+            PROVIDER_KEY_MOCK_MAP.put(pKey, new MockReplySpec(answer, 10L, 4L, 40L + i, 10L, compTok));
             long pkId = adminPost(GW1_BASE, "/admin/api/providers/" + providerMapId + "/keys",
                     Map.of("apiKey", pKey)).get("id").asLong();
             providerKeyIds.add(pkId);
         }
 
-        long callerId = createUser(RUN_TAG + "_prov_caller", groupAId, "5h", new BigDecimal("20.00"));
+        long callerId = createUser(RUN_TAG + "_prov_caller", groupAId, "5h", new BigDecimal("100.00"));
         IssuedKey callerKey = issueApiKey(callerId, "prov-caller-key");
 
         // Wait for RTopic propagation to gw-2
         waitUntil(() -> getModelsRaw(GW2_BASE, "Bearer " + callerKey.plainKey()).statusCode() == 200, 5000L);
 
-        // 2. Send 18 requests across gw-1 (12 non-stream) and gw-2 (6 SSE stream)
+        // 2. Send 2*N non-stream on gw-1 and N SSE stream on gw-2
         Map<String, Integer> gw1Answers = new HashMap<>();
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < providerKeyCount * 2; i++) {
             HttpResponse<String> resp = postChat(GW1_BASE, callerKey.plainKey(), provMapModelCode,
-                    false, 64, "prov-check-gw1-" + i);
+                    false, 256, "prov-check-gw1-" + i);
             assertEquals(200, resp.statusCode(), "gw-1 failed: " + resp.body());
             String content = MAPPER.readTree(resp.body()).at("/choices/0/message/content").asText();
             gw1Answers.merge(content, 1, Integer::sum);
         }
-        assertEquals(6, gw1Answers.size(), "All 6 upstream provider-key mock answers must appear on gw-1: " + gw1Answers);
+        assertEquals(providerKeyCount, gw1Answers.size(),
+                "All " + providerKeyCount + " upstream provider-key mock answers must appear on gw-1");
         for (String pk : providerKeys) {
             assertEquals(2, gw1Answers.getOrDefault(PROVIDER_KEY_MOCK_MAP.get(pk).answerText(), 0));
         }
 
         Map<String, Integer> gw2Answers = new HashMap<>();
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < providerKeyCount; i++) {
             HttpResponse<String> resp = postChat(GW2_BASE, callerKey.plainKey(), provMapModelCode,
-                    true, 64, "prov-check-gw2-" + i);
+                    true, 256, "prov-check-gw2-" + i);
             assertEquals(200, resp.statusCode(), "gw-2 stream failed: " + resp.body());
             String content = extractSseText(resp.body());
             gw2Answers.merge(content, 1, Integer::sum);
         }
-        assertEquals(6, gw2Answers.size(), "All 6 upstream provider-key mock answers must appear via SSE on gw-2");
+        assertEquals(providerKeyCount, gw2Answers.size(),
+                "All " + providerKeyCount + " upstream provider-key mock answers must appear via SSE on gw-2");
 
-        // 3. Hot-disable provider keys #2 & #5 and delete #6 on gw-1 -> must disappear on gw-2 via RTopic!
-        adminPut(GW1_BASE, "/admin/api/provider-keys/" + providerKeyIds.get(1), Map.of("status", "disabled"));
-        adminPut(GW1_BASE, "/admin/api/provider-keys/" + providerKeyIds.get(4), Map.of("status", "disabled"));
-        adminDelete(GW1_BASE, "/admin/api/provider-keys/" + providerKeyIds.get(5));
+        // 3. Hot-disable 2 provider keys (idx 1 & N-2) and delete 1 (idx N-1) on gw-1 -> must disappear on gw-2 via RTopic!
+        int idxDis1 = 1;
+        int idxDis2 = providerKeyCount - 2;
+        int idxDel = providerKeyCount - 1;
+        adminPut(GW1_BASE, "/admin/api/provider-keys/" + providerKeyIds.get(idxDis1), Map.of("status", "disabled"));
+        adminPut(GW1_BASE, "/admin/api/provider-keys/" + providerKeyIds.get(idxDis2), Map.of("status", "disabled"));
+        adminDelete(GW1_BASE, "/admin/api/provider-keys/" + providerKeyIds.get(idxDel));
 
         Set<String> retiredAnswers = Set.of(
-                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(1)).answerText(),
-                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(4)).answerText(),
-                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(5)).answerText()
+                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(idxDis1)).answerText(),
+                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(idxDis2)).answerText(),
+                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(idxDel)).answerText()
         );
-        Set<String> activeAnswers = Set.of(
-                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(0)).answerText(),
-                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(2)).answerText(),
-                PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(3)).answerText()
-        );
+        Set<String> activeAnswers = new HashSet<>();
+        for (int i = 0; i < providerKeyCount; i++) {
+            if (i != idxDis1 && i != idxDis2 && i != idxDel) {
+                activeAnswers.add(PROVIDER_KEY_MOCK_MAP.get(providerKeys.get(i)).answerText());
+            }
+        }
+        int remainingCount = activeAnswers.size();
 
-        // Wait until gw-2 snapshot reflects removed keys (6 consecutive calls show zero retired answers)
+        // Wait until gw-2 snapshot reflects removed keys (2*remainingCount consecutive calls show zero retired answers)
         waitUntil(() -> {
             try {
-                for (int i = 0; i < 6; i++) {
+                for (int i = 0; i < Math.min(8, remainingCount * 2); i++) {
                     HttpResponse<String> r = postChat(GW2_BASE, callerKey.plainKey(), provMapModelCode,
-                            false, 32, "wait-hot-disable-" + i);
+                            false, 128, "wait-hot-disable-" + i);
                     if (r.statusCode() != 200) {
                         return false;
                     }
@@ -330,19 +348,19 @@ class ApiKeyDualPassSimulationE2EIntegrationTest {
             }
         }, 6000L);
 
-        // Confirm 9 deterministic calls on gw-2 hit ONLY the 3 remaining active provider keys equally
+        // Confirm 2*remainingCount deterministic calls on gw-2 hit ONLY the remaining active provider keys equally
         Map<String, Integer> afterDisable = new HashMap<>();
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < remainingCount * 2; i++) {
             HttpResponse<String> r = postChat(GW2_BASE, callerKey.plainKey(), provMapModelCode,
-                    false, 32, "after-disable-" + i);
+                    false, 128, "after-disable-" + i);
             assertEquals(200, r.statusCode());
             String ans = MAPPER.readTree(r.body()).at("/choices/0/message/content").asText();
-            assertFalse(retiredAnswers.contains(ans), "Retired provider key answer still served: " + ans);
+            assertFalse(retiredAnswers.contains(ans), "Retired provider key answer still served!");
             afterDisable.merge(ans, 1, Integer::sum);
         }
         assertEquals(activeAnswers, afterDisable.keySet());
         for (String ans : activeAnswers) {
-            assertEquals(3, afterDisable.get(ans));
+            assertEquals(2, afterDisable.get(ans));
         }
 
         // Security invariant: downstream sb-sk-* user key MUST NEVER reach upstream
@@ -353,27 +371,40 @@ class ApiKeyDualPassSimulationE2EIntegrationTest {
     @Test
     @Order(2)
     void fabricatedMultiUserApiKeysProductionSimulationZeroCrossTalkAndAuthMatrix() throws Exception {
-        // Provision 10 real users & 14 real API keys covering active, multi-key, disabled key, deleted key, disabled user
+        int simKeyCount = MockCorpusLoader.resolveIntProp(MockCorpusLoader.KEY_COUNT_PROP, 10, 4, 200);
+        List<String> corpus = MockCorpusLoader.loadConfiguredCorpus().orElse(List.of());
+
+        // Provision real users & simKeyCount active gateway API keys (users 1 & 2 get 2 active keys each)
         List<UserSimScenario> validScenarios = new ArrayList<>();
-        for (int i = 1; i <= 8; i++) {
-            long grp = (i <= 5) ? groupAId : groupBId;
-            String modelCode = (i <= 5) ? userSimModelCode : groupBOnlyModelCode;
-            long uid = createUser(RUN_TAG + "_sim_u" + i, grp, "5h", new BigDecimal("20.00"));
-            int keysForUser = (i <= 2) ? 2 : 1; // users 1 & 2 get 2 active keys each (10 active keys total)
-            for (int k = 1; k <= keysForUser; k++) {
-                IssuedKey issued = issueApiKey(uid, "sim-u" + i + "-k" + k);
-                String tag = RUN_TAG + "_PROMPT_U" + i + "_K" + k;
-                String expected = "[USER_SIM_U" + i + "_K" + k + "] 独立伪回答|userId=" + uid
-                        + "|keyId=" + issued.keyId() + "|stream=" + ((i + k) % 2 == 0);
+        int userSeq = 0;
+        int keySeq = 0;
+        while (keySeq < simKeyCount) {
+            userSeq++;
+            boolean inGroupA = (userSeq % 3 != 0);
+            long grp = inGroupA ? groupAId : groupBId;
+            String modelCode = inGroupA ? userSimModelCode : groupBOnlyModelCode;
+            long uid = createUser(RUN_TAG + "_sim_u" + userSeq, grp, "5h", new BigDecimal("100.00"));
+            int keysForUser = (userSeq <= 2 && keySeq + 2 <= simKeyCount) ? 2 : 1;
+            for (int k = 1; k <= keysForUser && keySeq < simKeyCount; k++) {
+                keySeq++;
+                IssuedKey issued = issueApiKey(uid, "sim-u" + userSeq + "-k" + k);
+                String tag = RUN_TAG + "_PROMPT_K" + keySeq;
+                boolean stream = (keySeq % 2 == 0);
+                String expected = corpus.isEmpty()
+                        ? "[USER_SIM_K" + keySeq + "] 独立伪回答|userId=" + uid
+                                + "|keyId=" + issued.keyId() + "|stream=" + stream
+                        : String.format("[CORPUS_USER#%04d|key=%d] %s",
+                                keySeq, issued.keyId(), corpus.get((keySeq - 1) % corpus.size()));
+                long compTok = corpus.isEmpty() ? (25L + k * 5L) : Math.max(10L, expected.length() / 3L);
                 PROMPT_TAG_MOCK_MAP.put(tag, new MockReplySpec(
                         expected,
-                        15L + (i * 5L),
-                        8L,
-                        100L + i * 10L,
-                        (i % 2 == 0) ? 30L : 0L,
-                        25L + k * 5L
+                        10L + (keySeq % 5) * 6L,
+                        stream ? 4L : 0L,
+                        100L + (keySeq % 20) * 10L,
+                        (keySeq % 2 == 0) ? 30L : 0L,
+                        compTok
                 ));
-                validScenarios.add(new UserSimScenario(uid, issued, modelCode, tag, expected, (i + k) % 2 == 0));
+                validScenarios.add(new UserSimScenario(uid, issued, modelCode, tag, expected, stream));
             }
         }
 
@@ -400,14 +431,15 @@ class ApiKeyDualPassSimulationE2EIntegrationTest {
         waitUntil(() -> getModelsRaw(GW2_BASE, "Bearer " + lastValid.plainKey()).statusCode() == 200
                 && getModelsRaw(GW2_BASE, "Bearer " + disabledUserKey.plainKey()).statusCode() == 401
                 && getModelsRaw(GW2_BASE, "Bearer " + disabledKey.plainKey()).statusCode() == 401
-                && getModelsRaw(GW2_BASE, "Bearer " + deletedKey.plainKey()).statusCode() == 401, 6000L);
+                && getModelsRaw(GW2_BASE, "Bearer " + deletedKey.plainKey()).statusCode() == 401, 8000L);
 
-        // Fire 20 concurrent valid requests (2 per active user key) + 10 concurrent negative-auth requests across gw-1 & gw-2
-        ExecutorService pool = Executors.newFixedThreadPool(16);
+        // Fire concurrent valid requests (2 rounds for <=20 keys, 1 round for larger scale) + 10 negative-auth probes
+        int rounds = (simKeyCount <= 20) ? 2 : 1;
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(24, Math.max(16, simKeyCount)));
         CountDownLatch gate = new CountDownLatch(1);
         List<CompletableFuture<Void>> tasks = new ArrayList<>();
         try {
-            for (int round = 0; round < 2; round++) {
+            for (int round = 0; round < rounds; round++) {
                 final int r = round;
                 for (UserSimScenario sc : validScenarios) {
                     String targetGw = ((r + sc.issuedKey().keyId()) % 2 == 0) ? GW1_BASE : GW2_BASE;
@@ -415,7 +447,7 @@ class ApiKeyDualPassSimulationE2EIntegrationTest {
                         try {
                             gate.await(5, TimeUnit.SECONDS);
                             HttpResponse<String> resp = postChat(targetGw, sc.issuedKey().plainKey(),
-                                    sc.modelCode(), sc.stream(), 64, sc.promptTag());
+                                    sc.modelCode(), sc.stream(), 256, sc.promptTag());
                             assertEquals(200, resp.statusCode(),
                                     "Valid user key failed on " + targetGw + ": " + resp.body());
                             String actual = sc.stream()
@@ -460,8 +492,9 @@ class ApiKeyDualPassSimulationE2EIntegrationTest {
             }
 
             gate.countDown();
+            long waitSec = Math.max(30L, simKeyCount * 2L);
             for (CompletableFuture<Void> t : tasks) {
-                t.get(25, TimeUnit.SECONDS);
+                t.get(waitSec, TimeUnit.SECONDS);
             }
         } finally {
             pool.shutdownNow();
@@ -687,10 +720,9 @@ class ApiKeyDualPassSimulationE2EIntegrationTest {
             exchange.sendResponseHeaders(200, 0);
             try (OutputStream os = exchange.getResponseBody()) {
                 String text = spec.answerText();
-                int step = Math.max(1, (text.length() + 3) / 4);
-                for (int start = 0; start < text.length(); start += step) {
-                    int end = Math.min(text.length(), start + step);
-                    String piece = MAPPER.writeValueAsString(text.substring(start, end));
+                int targetChunks = text.length() > 300 ? 8 : 4;
+                for (String part : MockCorpusLoader.splitSurrogateSafeChunks(text, targetChunks)) {
+                    String piece = MAPPER.writeValueAsString(part);
                     String frame = "data: {\"id\":\"chatcmpl-keysim\",\"choices\":[{\"index\":0,\"delta\":{\"content\":"
                             + piece + "}}]}\n\n";
                     os.write(frame.getBytes(StandardCharsets.UTF_8));

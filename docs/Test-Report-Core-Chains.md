@@ -177,7 +177,13 @@ cd backend && mvn test
 # 2. 对接本地 Docker MySQL 8 / Redis 7 / RocketMQ 5.5 全量回归（L0 + L1 + L2 + L3）
 cd backend && mvn test -Dshoebill.it.enabled=true
 
-# 3. 前端类型检查
+# 3. 挂载本机脱敏 Codex 真实回答语料库进行大规模多 Key 仿真（详见 docs/Codex-Corpus-Simulation-Guide.md）
+python3 scripts/extract_codex_corpus.py --limit 500
+cd backend && mvn test -Dtest=ApiKeyDualPassSimulationE2EIntegrationTest -Dshoebill.it.enabled=true \
+  -Dshoebill.sim.corpus="../local-corpus/codex_replies.jsonl" \
+  -Dshoebill.sim.keyCount=30 -Dshoebill.sim.providerKeyCount=10
+
+# 4. 前端类型检查
 cd web && npm run typecheck
 ```
 
