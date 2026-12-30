@@ -162,4 +162,4 @@ Grafana 看板模板见 [`docs/grafana-shoebill-dashboard.json`](docs/grafana-sh
 - 技术设计文档：[`docs/MVP-TechDesign-v0.1.md`](docs/MVP-TechDesign-v0.1.md)
 - UI 设计说明：[`ui/DESIGN.md`](ui/DESIGN.md)
 - Grafana 看板：[`docs/grafana-shoebill-dashboard.json`](docs/grafana-shoebill-dashboard.json)
-- 开源许可证：[`LICENSE`](LICENSE)（LGPL-2.1）
+- 开源许可证：[`LICENSE`](LICENSE)（Apache-2.0）
