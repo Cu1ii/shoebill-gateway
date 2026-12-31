@@ -796,6 +796,46 @@ class ChatProxyAndSessionLifecycleTest {
         assertEquals(1, fakeLimiter.releaseCalls.size(), "Concurrent terminal events must call releaseAndSettle once");
     }
 
+    @Test
+    void grantArrivingBeforeEnqueuedCallbackRegistrationStillStartsUpstreamAndReleasesLease() throws Exception {
+        upstreamHandler.set((ex, body) -> sendJson(ex, 200, """
+                {"id":"chatcmpl-race","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"GRANT_BEFORE_CB_OK"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+                """));
+
+        ChatAdmissionService service = newAdmissionService(admissionExecutor);
+        InternalGrantController grantController = new InternalGrantController(
+                TestFixtures.defaultProperties(), pendingRequestRegistry, fakeLimiter, admissionExecutor
+        );
+
+        // Simulate RocketMQ consumer calling /internal/ratelimiter/grant BEFORE acquireOrEnqueueWithPublish returns ENQUEUED
+        fakeLimiter.nextDecision = cmd -> {
+            ResponseEntity<Map<String, Object>> grantResp = grantController.acceptGrant(
+                    TestFixtures.INTERNAL_TOKEN,
+                    new InternalGrantController.GrantRequest(cmd.requestId(), 90_000L)
+            );
+            assertEquals(200, grantResp.getStatusCode().value());
+            return new AcquireDecision("ENQUEUED", "group_rpm_full", null, leaseFrom(cmd));
+        };
+
+        MockMvc mvc = buildMvc(service);
+        MvcResult asyncRes = mvc.perform(post("/v1/chat/completions")
+                        .header("Authorization", "Bearer " + TestFixtures.ACTIVE_API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"model\":\"gpt-4.1\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"stream\":false}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        asyncRes.getAsyncResult(5_000L);
+        mvc.perform(asyncDispatch(asyncRes))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.choices[0].message.content").value("GRANT_BEFORE_CB_OK"));
+
+        waitUntil(() -> !recordedUsageRows.isEmpty() && !fakeLimiter.releaseCalls.isEmpty(), 3000L);
+        assertEquals(1, recordedUsageRows.size());
+        assertEquals("queued_allow", recordedUsageRows.get(0).getDisposition());
+        assertEquals("group_rpm_full", recordedUsageRows.get(0).getTriggerCondition());
+        assertEquals(1, fakeLimiter.releaseCalls.size());
+    }
+
     private static void sendJson(HttpExchange exchange, int status, String body) throws IOException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json");
