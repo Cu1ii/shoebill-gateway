@@ -2,7 +2,7 @@
 
 > **测试分支**：`test/core-chain-verification`（基于 `master` 提交 `a9703fc`；其中 `GET /v1/models` 鉴权修复亦同步提供独立分支 `fix/models-disabled-user-auth`）
 > **测试日期**：2026-12-30
-> **测试结论**：**通过（70/70 后端自动化用例全绿 + 前端 TypeScript 类型检查通过）**；测试过程中共发现并修复 **4 个 P0/安全级生产缺陷**，另整理 **5 项建议对齐的口径/行为注意点**供合入前复核。
+> **测试结论**：**通过（L0–L4 全量 74/74 后端自动化用例全绿 + 10,773 条真实脱敏 Codex 语料全量压测 11,599 笔请求零串台/零误差四方对账 + 前端 TypeScript 类型检查通过）**；测试过程中共发现并修复 **5 个 P0/安全级生产缺陷**，另整理 **5 项建议对齐的口径/行为注意点**供合入前复核。
 
 ---
 
@@ -16,18 +16,22 @@
 | MySQL | `mysql:8.0`（`127.0.0.1:3306`，Hikari 500ms 超时） | Docker 容器（healthy） |
 | Redis | `redis:7-alpine`（`127.0.0.1:6379`，Redisson 500ms / 0 重试） | Docker 容器（healthy） |
 | RocketMQ | `apache/rocketmq:5.5.0`（NameSrv + Broker + Proxy gRPC `127.0.0.1:8081`） | Docker 容器（运行中） |
-| E2E 联调拓扑 | 双网关实例 `gw-e2e-1:18080` + `gw-e2e-2:18082` + `MockUpstream:18181`；双类 API Key 仿真双实例 `gw-key-1:18090` + `gw-key-2:18092` + 可编程伪回答上游 `:18191` | 测试套件自动拉起与清理 |
+| E2E / L4 压测拓扑 | 核心链路双实例 `gw-e2e-1:18080` / `gw-e2e-2:18082`；双类 API Key 仿真双实例 `gw-key-1:18090` / `gw-key-2:18092`；L4 万级语料压测双实例 `gw-load-1:18100` / `gw-load-2:18102` + 可编程伪回答上游 | 测试套件自动拉起与清理 |
+| 真实语料库（本地不入库） | 脱敏 Codex 历史回答 `local-corpus/codex_replies.jsonl`（**10,773 条**，7.5 MB，约 500 万字符；含 7,789 条中文、661 条代码块、93 条 Emoji、24 条含 `data:`/`[DONE]`） | 通过 `-Dshoebill.sim.corpus` 注入 |
 | 前端工具链 | Node.js 22 / TypeScript 5.7（`web/`） | `npm run typecheck` |
 
 ### 1.2 执行结果汇总
 
 | 验证项 | 运行命令 | 用例数 | 通过 | 失败 / 错误 | 跳过 | 耗时 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 默认无外依回归（L0 + L1） | `cd backend && mvn test` | 70 | 56 | 0 | 14（L2/L3 按需启用） | 40.6s | **PASS** |
-| 全量实环境回归（L0 + L1 + L2 + L3） | `cd backend && mvn test -Dshoebill.it.enabled=true` | 70 | **70** | **0** | **0** | 3m 51s | **PASS** |
+| 默认无外依回归（L0 + L1） | `cd backend && mvn test` | 74 | 57 | 0 | 17（L2–L4 按需启用） | ~35s | **PASS** |
+| 全量实环境回归（L0 + L1 + L2 + L3） | `cd backend && mvn test -Dshoebill.it.enabled=true` | 74 | 71 | 0 | 3（L4 需挂外部语料） | 3m 51s | **PASS** |
+| L1 大规模真实语料压测（200 用户 Key + 50 上游 Key） | `mvn test -Dtest=ApiKeyDualMockSimulationTest -Dshoebill.sim.corpus=... -Dshoebill.sim.keyCount=200 -Dshoebill.sim.providerKeyCount=50` | 4 | **4** | **0** | **0** | 22.9s | **PASS** |
+| L3 双实例大规模真实语料仿真（60 用户 Key + 20 上游 Key） | `mvn test -Dtest=ApiKeyDualPassSimulationE2EIntegrationTest -Dshoebill.it.enabled=true -Dshoebill.sim.corpus=... -Dshoebill.sim.keyCount=60 -Dshoebill.sim.providerKeyCount=20` | 5 | **5** | **0** | **0** | 82.9s | **PASS** |
+| L4 万级全量语料压测 + 对抗样本 + PRD #7 四方对账（11,599 真实请求） | `mvn test -Dtest=RealCorpusFullScaleLoadE2EIntegrationTest -Dshoebill.it.enabled=true -Dshoebill.sim.corpus=...` | 3 | **3** | **0** | **0** | 2m 52s | **PASS** |
 | 前端静态类型检查 | `cd web && npm run typecheck` | - | - | 0 | - | ~4s | **PASS** |
 
-> **说明**：L2/L3 真实中间件集成测试通过 `@EnabledIfSystemProperty(named = "shoebill.it.enabled", matches = "true")` 控制，默认 `mvn test` 保持 100% 零外部依赖秒跑；需要对接真实 MySQL / Redis / RocketMQ 验证时传入 `-Dshoebill.it.enabled=true` 即可全量运行，且所有测试数据会在 `@AfterEach` / `@AfterAll` 自动清理。
+> **说明**：L2/L3 真中间件测试通过 `-Dshoebill.it.enabled=true` 启用，L4 万级外部语料压测需同时传入 `-Dshoebill.sim.corpus=<语料路径>`；默认 `mvn test` 保持 100% 零外部依赖秒跑，所有测试数据均在 `@AfterEach` / `@AfterAll` 自动清理。
 
 ---
 
@@ -67,7 +71,7 @@ flowchart TB
 
 ---
 
-## 三、全量测试套件执行明细（14 个测试类 / 70 个用例）
+## 三、全量测试套件执行明细（15 个测试类 / 74 个用例）
 
 ### 3.1 已有 L0 静态与纯计算测试（回归全绿）
 
@@ -80,41 +84,52 @@ flowchart TB
 | [`LuaScriptsCoreTest`](../backend/src/test/java/com/shoebill/LuaScriptsCoreTest.java) | 5 | PASS | 0.30s | 7 个 Lua 脚本在 LuaJ 假 Redis 下的边界逻辑 |
 | [`AdminContractCoreTest`](../backend/src/test/java/com/shoebill/gateway/admin/AdminContractCoreTest.java) | 4 | PASS | 0.04s | Jackson 可空字段、Dashboard 12 桶趋势与 KPI、额度固定窗口顺延 |
 
-### 3.2 本次新增 L1–L3 核心链路与双类 API Key 专项仿真测试（全部通过）
+### 3.2 本次新增 L1–L4 核心链路、双类 API Key 与全量语料压测（全部通过）
 
 | 层级 | 测试类 | 用例数 | 结果 | 耗时 | 覆盖链路与场景 |
 | --- | --- | --- | --- | --- | --- |
 | **L1** | [`WebSecurityAndFilterChainTest`](../backend/src/test/java/com/shoebill/gateway/web/WebSecurityAndFilterChainTest.java) | 4 | **PASS** | 2.49s | L1/L6/L7：`ServiceQpsFilter` `429/200001` 拦截与跳过 `/admin/api/*`；`/v1/chat/completions` 与 `/v1/models` 鉴权/模型停用/未授权 `excluded` 落库；`GlobalExceptionAdvice` 对 Redis/SQL/DAO/嵌套超时统一返回 `503/500001` 且零内部信息泄漏；`AdminTokenInterceptor` 令牌与免登模式 |
 | **L1** | [`ModelsEndpointAuthTest`](../backend/src/test/java/com/shoebill/gateway/proxy/ModelsEndpointAuthTest.java) | 1 | **PASS** | 3.09s | L1 回归：验证 `GET /v1/models` 严格拦截 `disabled` 用户、孤儿用户、停用 Key 与缺失 Header，均返回 `401/100001` + `WWW-Authenticate: Bearer` 且无 `type` 字段 |
-| **L1** | [`ApiKeyDualMockSimulationTest`](../backend/src/test/java/com/shoebill/gateway/proxy/ApiKeyDualMockSimulationTest.java) | 4 | **PASS** | 5.50s | **双类 API Key 专项（L1）**：11 种 Header 畸形/伪造/用户×Key 矩阵在 `/v1/chat/completions` 与 `/v1/models` 双入口验证 + 拒单 `api_key_id` 审计；`AdminService` Key 停用/恢复/软删除状态机与 `ConfigSnapshotStore` 快照剔除；**6 把上游 Provider Key 直接按 `Authorization` 映射 6 份伪回答**（严格轮询、零 `sb-sk-*` 泄漏、停用 Key 伪回答立即消失）；**16 把用户端 API Key 映射 16 份专属中英文伪回答**（32 路并发流式/非流式混合零串台 + 精确 `apiKeyId`/Token 归因） |
-| **L1** | [`ChatProxyAndSessionLifecycleTest`](../backend/src/test/java/com/shoebill/gateway/proxy/ChatProxyAndSessionLifecycleTest.java) | 8 | **PASS** | 14.63s | L2/L3/L4/L5/L6：内嵌 `HttpServer` 上游；非流式与流式 SSE（`include_usage=true` 注入 + `[DONE]` 保序）；多 Key Round-Robin 与零 Key `502` 回退；额度不足 `100005` 与无上限跳过；超 TPM `200002` 与满队 `200003`；`/internal/ratelimiter/grant` `401/410/200/duplicate` 与排队超时（流式 `: keepalive` + `200004` 帧 / 非流式 `429`）及 `ALREADY_GRANTED` 回滚；上游 429 零重试 `300001` 与 500 `300002`；可取消立即释放 vs 不可取消 Detach 自然完成（`upstream_stopped=0`）与硬上限强掐（`upstream_stopped=1`）；并发终态竞争严格只落 1 条记录；准入线程池满 `503/500001` |
+| **L1** | [`ApiKeyDualMockSimulationTest`](../backend/src/test/java/com/shoebill/gateway/proxy/ApiKeyDualMockSimulationTest.java) | 4 | **PASS** | 5.50s（200Key 实测 22.9s） | **双类 API Key 专项（L1）**：11 种 Header 畸形/伪造/用户×Key 矩阵双入口验证 + `invalid_api_key` 审计；`AdminService` Key 停用/恢复/软删除状态机与快照剔除；支持 `-Dshoebill.sim.corpus` 注入真实语料，实测 **200 把用户 Key + 50 把上游 Provider Key** 并发混合流式/非流式零串台、零 `sb-sk-*` 泄漏 |
+| **L1** | [`ChatProxyAndSessionLifecycleTest`](../backend/src/test/java/com/shoebill/gateway/proxy/ChatProxyAndSessionLifecycleTest.java) | 9 | **PASS** | 14.8s | L2/L3/L4/L5/L6：内嵌 `HttpServer` 上游；非流式与流式 SSE（`include_usage=true` 注入 + `[DONE]` 保序）；多 Key Round-Robin 与零 Key `502` 回退；额度不足 `100005` 与无上限跳过；超 TPM `200002` 与满队 `200003`；`/internal/ratelimiter/grant` `401/410/200/duplicate`、**放行早于 `ENQUEUED` 回调注册竞态回归**、排队超时及 `ALREADY_GRANTED` 回滚；上游 429 零重试 `300001` 与 500 `300002`；可取消 vs 不可取消 Detach 自然完成与硬上限强掐；并发终态单记录保证；准入线程池满 `503/500001` |
 | **L1** | [`PersistenceAdminAndLifecycleTest`](../backend/src/test/java/com/shoebill/gateway/async/PersistenceAdminAndLifecycleTest.java) | 7 | **PASS** | 0.69s | L5/L7/L8：`UsageRecordWriter` 微批写入/批次异常降级单条/`droppedCount`/停机排空；`QuotaSyncConsumer` 单调窗口与用量防旧覆盖/毒丸丢弃/DB 异常返回 `FAILURE`；`QuotaSyncProducer` 失败缓冲重试与 30s Redis 快照对账；`GroupAdminService` 占比 >100% `400002`/重复组 `400003`/RLock 忙 `400006`/Redis 异常透传 `503`；`AdminService` 删除保护 `400005`/上游 Key `****xxxx` 脱敏/网关 Key 哈希存储/额度联动 Redis；`ConfigSnapshotStore` 30s 指纹兜底更新 `ServiceQpsGuard`；`CapacitySyncTask` Prometheus 指标与 `GatewayGracefulShutdownLifecycle` 阶段顺序 |
 | **L2** | [`RealMiddlewareContractIntegrationTest`](../backend/src/test/java/com/shoebill/integration/RealMiddlewareContractIntegrationTest.java) | 3 | **PASS** | 46.06s | L2/L3/L5/L7 真实中间件：真 Redis 7 运行全量 7 个 Lua 脚本；10 线程真实 Redisson `RLock` 互斥（`maxHolders == 1`）；真 RocketMQ 5.5 `ConsumeResultSuspend(200ms)` 6 轮实测（`attempts=[1, 2, 2, 2, 2, 2]`, `deltasMs=[312, 301, 300, 379, 219]`）、多通道零株连 FIFO、`topic_user_quota` 3 用户 × 15 条严格按 `userId` 局部有序、Redisson `RTopic` 双订阅扇出 |
 | **L3** | [`GatewayDualInstanceE2EIntegrationTest`](../backend/src/test/java/com/shoebill/integration/GatewayDualInstanceE2EIntegrationTest.java) | 6 | **PASS** | 76.69s | 双实例全栈 E2E（`gw-e2e-1:18080` + `gw-e2e-2:18082` + `MockUpstream:18181`）：覆盖管理鉴权、10 线程跨机 RLock 改占比、`RTopic` 跨机热更、流式/非流式多 Key 轮询、三档缓存计费、MySQL `usage_records` 与 RocketMQ FIFO `users.quota_used` 异步落库、低额度 `100005` vs 未挂载 `100004`、单次超 TPM `200002`、排队满 `200003`、单用户并发排队对同组用户零株连 + 跨机回程放行、组满排队超时（流式/非流式 `200004`）、上游 429 零重试降容 `1.0 → 0.80 → 0.64` + Prometheus 独立计数、不可取消 Detach 自然完成与硬上限强掐、实时大盘与零租约泄漏验证 |
-| **L3** | [`ApiKeyDualPassSimulationE2EIntegrationTest`](../backend/src/test/java/com/shoebill/integration/ApiKeyDualPassSimulationE2EIntegrationTest.java) | 5 | **PASS** | 73.02s | **双类 API Key 真实生产仿真 E2E（`gw-key-1:18090` + `gw-key-2:18092` + 可编程伪回答上游 `:18191`）**：① **6 把上游 Provider Key 映射 6 份伪回答**，跨双实例流式/非流式严格轮询、在 `gw-1` 停用/删除 3 把后 `gw-2` 经 `RTopic` 热更立刻不再返回已下线 Key 伪回答、全程零 `sb-sk-*` 泄漏；② **10 用户 14 把真实网关 API Key + 独立伪回答画像**，30 路并发混合流式/非流式零串台 + 双入口异常鉴权矩阵；③ Key 签发→停用→恢复→软删除跨机热生效；④ 同用户双 Key 跨机共享单用户并发队列（`queued_allow` 仍精确返回专属伪回答）与美元额度（`403/100005`），且 `/admin/api/records?apiKeyId=...` 与软删后历史反查精确隔离；⑤ 用户换组与禁用实时联动既有 Key 的 `/v1/models` 与 `/v1/chat/completions` 权限 |
+| **L3** | [`ApiKeyDualPassSimulationE2EIntegrationTest`](../backend/src/test/java/com/shoebill/integration/ApiKeyDualPassSimulationE2EIntegrationTest.java) | 5 | **PASS** | 73.02s（60Key 实测 82.9s） | **双类 API Key 真实生产仿真 E2E（`gw-key-1:18090` + `gw-key-2:18092`）**：支持 `-Dshoebill.sim.corpus` 注入真实语料，实测 **60 把真实用户 Key + 20 把上游 Provider Key** 跨双实例流式/非流式零串台、停用/删除 Key 跨机 `RTopic` 热生效、同用户双 Key 共享排队与额度且明细隔离、用户换组/禁用权限联动 |
+| **L4** | [`RealCorpusFullScaleLoadE2EIntegrationTest`](../backend/src/test/java/com/shoebill/integration/RealCorpusFullScaleLoadE2EIntegrationTest.java) | 3 | **PASS** | 172.3s | **万级真实语料极限压测与四方对账（`gw-load-1:18100` + `gw-load-2:18102`）**：① 全部 163 条对抗样本（24 条含 `data:`/`[DONE]` + 93 条 Emoji + Top 50 最长代码块）双模式 326 笔零偏差；② **100% 全部 10,773 条真实回答**（515 万字符）双实例全量并发扫库零串台、零丢库；③ PRD #7 500 混合多租户排队/429 降容/三档计费四方精确对账（`$0.000000` 偏差）+ 零 Redis 租约泄漏 |
 
 ---
 
-## 四、PRD 6A 12 条验收标准实测对照
+## 四、PRD 6A 12 条验收标准实测对照 & L4 万级语料压测数据
+
+### 4.1 PRD 6A 12 条验收矩阵
 
 | # | PRD 验收要点 | 验证层级与状态 | 实测结果说明 |
 | --- | --- | --- | --- |
 | 1 | 组容量满排队；超最长等待拒绝并区分流式/非流式契约 | **L1 + L3 PASS** | `smallConcModel`（总并发 2、`maxWaitSeconds=2`）实测非流式返回 `429/200004`，流式先吐 `: keepalive` 再吐 SSE `200004` 帧后关闭 |
 | 2 | 老用户个人上限积压时，新用户可在组余量下直接放行 | **L2 + L3 PASS** | 用户 A1 满个人并发并排队时只写 `waiters:u`、不写 `pub_waiters`，同组用户 A2 在 `gw-2` 直接 `DIRECT_GRANTED` |
-| 3 | 单用户并发上限生效，超出排队并按 FIFO 放行 | **L2 + L3 PASS** | 用户 A1 并发受限于 1，后续请求经 RocketMQ LiteTopic `q_{g}_{m}_{u}` 排队并经跨实例回程完成 `queued_allow` |
+| 3 | 单用户并发上限生效，超出排队并按 FIFO 放行 | **L2 + L3 + L4 PASS** | 用户 A1 并发受限于 1，后续请求经 RocketMQ LiteTopic `q_{g}_{m}_{u}` 排队并经跨实例回程完成 `queued_allow`（L4 压测实测 426 笔并发排队放行零失败） |
 | 4 | 额度不足 `403/100005`（含剩余金额与重置时间）与未挂载 `403/100004` 区分 | **L1 + L3 PASS** | `$0.000001` 额度消耗后返回 `403/100005`（含 `remaining_quota_usd`/`reset_time`、无 `type`），未挂载模型返回 `403/100004` |
-| 5 | 上游 429 零重试；`×0.8` 降容（下限 `0.5`）与 60s 恢复；独立指标统计 | **L1 + L2 + L3 PASS** | 间隔 `2200ms` 打 2 次 429，Mock `http429Sent == 2`（0 重试），`backoffFactor` 降至 `0.64`，`/actuator/prometheus` 含 `shoebill_upstream_429_total` |
+| 5 | 上游 429 零重试；`×0.8` 降容（下限 `0.5`）与 60s 恢复；独立指标统计 | **L1 + L2 + L3 + L4 PASS** | L3 实测 2 次 429 降容至 `0.64`；L4 压测 26 次上游 429 实测 `retries=0`、降容收敛至下限 `0.500000`，Prometheus `shoebill_upstream_429_total == 26` |
 | 6 | 排队取消、执行取消、零输出取消正确释放/修正 TPM/写唯一记录 | **L1 + L2 PASS** | 验证 `cancel_ticket`、`ALREADY_GRANTED` 竞态回滚、并发终态竞争单记录保证、零输出计费 `0.000000` |
-| 7 | 大盘与 Prometheus 指标可用 | **L1 + L3 PASS** | 双实例 `/actuator/prometheus` 与 `/admin/api/dashboard/live?window=5m` 正常返回 KPI 与 12 桶趋势（全量千级压测 ±5% 对账建议在 L4 专项压测补跑） |
-| 8 | 个人并发排队不阻塞同组其他用户 | **L2 + L3 PASS** | 同组用户 A2 在 A1 排队期间零阻塞直连放行 |
+| 7 | 大盘与 Prometheus 指标可用（含混合压测 ±5% 对账） | **L1 + L3 + L4 PASS** | L4 实测 500 混合压测：**Client / 上游 / MySQL `usage_records` / MySQL `users.quota_used` / Prometheus / 大盘**四方对账 **0.00% 误差**（金额精确到 `$1.456227` 完全一致） |
+| 8 | 个人并发排队不阻塞同组其他用户 | **L2 + L3 + L4 PASS** | 同组用户 A2 在 A1 排队期间零阻塞直连放行 |
 | 9 | 公共排队防插队 + 策略 A 饥饿保护 + 单次超组 TPM `429/200002` | **L1 + L2 + L3 PASS** | 真 Redis 7 验证 `pub_waiters`、策略 A `reserve` 锁与 `SUSPEND_RESERVED`；L3 实测 45,000 > 组 TPM 42,000 直接 `429/200002` |
 | 10 | 超单用户排队上限返回 `429/200003` | **L1 + L3 PASS** | `userConcurrencyLimit=1, userQueueLimit=2` 并发 5 个慢请求，2+ 个立即返回 `429/200003` |
 | 11 | 组百分比硬隔离总和 ≤ 100% + 并发修改 RLock 保护 | **L1 + L2 + L3 PASS** | 120% 返回 `400/400002`；10 线程并发跨双实例修改仅返回 `200` 或 `409/400006`，最终总和 ≤ 100% |
 | 12 | 不可取消上游超时后进入 Detach 续读至自然结束或硬上限强掐 | **L1 + L3 PASS** | L3 实测第 1s 返回 `504/300003` 后 Redis 并发租约保持不减；自然结束记 `upstream_stopped=false` 并全额计费；硬上限 1s 强掐记 `upstream_stopped=true` 并立即释放租约 |
 
+### 4.2 L4 万级真实语料压测实测数据（10,773 条脱敏 Codex 回答）
+
+| 压测波次 | 请求规模 | 核心实测指标 | 对账 / 校验结论 |
+| --- | --- | --- | --- |
+| **Order(1) 恶意对抗样本** | 163 条独特对抗样本 × 2（SSE + 非流式）= **326 笔** | 覆盖全部 24 条含 `data:`/`[DONE]` + 93 条 Emoji 代理对 + Top 50 最长（~3KB）代码块；耗时 `5.39s` | **0 字节偏差**、0 SSE 误截断、0 `sb-sk-*` 泄漏 |
+| **Order(2) 100% 全量扫库** | **10,773 / 10,773**（5,387 SSE + 5,386 非流式，50 把真实用户 Key + 24 把上游 Key） | 共转发 **5,146,792 字符**，耗时 `82.85s`，双实例吞吐 **130.0 req/s**，延迟 `p50=115ms / p95=554ms / p99=833ms / max=1511ms` | **100% 零串台**、MySQL 落库 `10,773/10,773`、`UsageRecordWriter` 丢弃 `0`、24/24 上游 Key 命中、优雅停机排空 `4~5ms` |
+| **Order(3) PRD #7 混合压测与四方对账** | **500 笔**（3 组 50/30/20%、20 计费用户 × 40 Key、含排队/429/500/401/403） | `ok=439`（其中 `queued_allow=426`）、`up429=26`（`retries=0`，降容至 `0.500000`）、`up500=11`、`auth401=13`、`forbidden403=11`、`qTimeout=0`；耗时 `12.24s` | MySQL `rows=500 / success=439 / costUsd=$1.456227` == `SUM(users.quota_used)=$1.456227` == Prometheus `reqs=489 / up429=26 / costUsd=$1.456227`；Redis 泄漏租约 **`0`** |
+
 ---
 
-## 五、本次测试发现并已修复的 4 个 P0 / 安全缺陷
+## 五、本次测试发现并已修复的 5 个 P0 / 安全缺陷
 
 > 修复代码均拆分为独立小提交（其中缺陷 4 另提供纯修复分支 `fix/models-disabled-user-auth`），方便同学单独审阅或 cherry-pick 到 `master`。
 
@@ -152,6 +167,16 @@ flowchart TB
 - **修复方案**：
   在 `ChatAdmissionService.listAllowedModels` 中补齐与 `precheckIdentityAndModel` 一致的 `UserIdentity` 存在性与 `"active"` 状态校验，未通过时返回 `401 / 100001` + `WWW-Authenticate: Bearer`，并统一使用 `user.groupId()` 过滤模型列表。
 
+### 缺陷 5（P0 高并发竞态）：RocketMQ 放行回调早于 `ENQUEUED` 回调注册到达，导致僵尸请求永久挂起与租约/定时器泄漏
+
+- **发现阶段**：L4 `RealCorpusFullScaleLoadE2EIntegrationTest` 10,773 条真实语料高并发压测（首次压测出现 30s 超时且双实例优雅停机均报活跃请求残留）
+- **根因定位**（[`PendingRequest.java`](../backend/src/main/java/com/shoebill/gateway/proxy/PendingRequest.java)、[`ChatAdmissionService.java`](../backend/src/main/java/com/shoebill/gateway/proxy/ChatAdmissionService.java)）：
+  1. `ChatAdmissionService` 先调用 `pendingRequestRegistry.register(pr)` 并通过 `acquireOrEnqueueWithPublish` 发消息到 RocketMQ，直到该函数返回 `ENQUEUED` 后才调用 `pr.setStartUpstreamCallback(...)` 和 `startQueuedLifecycleTimers(...)`。
+  2. 高并发下（例如 GCRA RPM 0.5ms 微突发入队后瞬间恢复可用），RocketMQ 消费者可在 1ms 内完成消费并回调 `/internal/ratelimiter/grant`：`InternalGrantController` 将状态切为 `RUNNING`、提升正式 Redis 并发租约、调用 `pr.startUpstreamAsync()`——但此时 `startUpstreamCallback` 仍为 `null`，直接静默返回。结果该请求永不发上游、永不触发 `maxExecSeconds`、永不结束 Tomcat 连接，并泄漏正式租约与后续才注册的心跳定时器。
+- **修复方案**：
+  1. 在 `PendingRequest` 中引入 `callbackLock` 会合机制（`startUpstreamRequested` / `startUpstreamExecuted` / `queuedCancelRequested` / `queuedTimeoutRequested` / `queueTimersCancelled`）：即使放行或超时回调先于注册到达，也会在 `setStartUpstreamCallback` / `setQueueTerminationCallbacks` 注册瞬间原子补执行且严格只执行一次；同时任何在 `cancelQueueTimers` 或状态离开 `QUEUED` 后才注册的排队定时器会被立刻取消。
+  2. 在 `ChatAdmissionService.startQueuedLifecycleTimers` 入口增加 `pr.currentState() != QUEUED` 早退保护，并补充 L1 必现回归测试 `grantArrivingBeforeEnqueuedCallbackRegistrationStillStartsUpstreamAndReleasesLease`。修复后 10,773 条全量扫库 0 挂起、双实例优雅停机 4~5ms 瞬间完成。
+
 ---
 
 ## 六、代码审阅发现的 5 项待确认事项（未改动业务语义）
@@ -171,17 +196,16 @@ flowchart TB
 ### 快速复现命令
 
 ```bash
-# 1. 无外部中间件快速回归（L0 + L1，CI 推荐）
+# 1. 无外部中间件快速回归（L0 + L1，CI 推荐，57/57 通过）
 cd backend && mvn test
 
-# 2. 对接本地 Docker MySQL 8 / Redis 7 / RocketMQ 5.5 全量回归（L0 + L1 + L2 + L3）
+# 2. 对接本地 Docker MySQL 8 / Redis 7 / RocketMQ 5.5 全量回归（L0–L3，71/71 通过）
 cd backend && mvn test -Dshoebill.it.enabled=true
 
-# 3. 挂载本机脱敏 Codex 真实回答语料库进行大规模多 Key 仿真（详见 docs/Codex-Corpus-Simulation-Guide.md）
-python3 scripts/extract_codex_corpus.py --limit 500
-cd backend && mvn test -Dtest=ApiKeyDualPassSimulationE2EIntegrationTest -Dshoebill.it.enabled=true \
-  -Dshoebill.sim.corpus="../local-corpus/codex_replies.jsonl" \
-  -Dshoebill.sim.keyCount=30 -Dshoebill.sim.providerKeyCount=10
+# 3. 挂载本机脱敏 Codex 真实回答语料库进行 L4 万级全量扫库 + 对抗测试 + 四方对账（详见 docs/Codex-Corpus-Simulation-Guide.md）
+python3 scripts/extract_codex_corpus.py --limit 0
+cd backend && mvn test -Dtest=RealCorpusFullScaleLoadE2EIntegrationTest \
+  -Dshoebill.it.enabled=true -Dshoebill.sim.corpus="../local-corpus/codex_replies.jsonl"
 
 # 4. 前端类型检查
 cd web && npm run typecheck
@@ -190,4 +214,4 @@ cd web && npm run typecheck
 ### 后续可继续补充的 L4 专项验证
 
 - **真实网络故障注入（Chaos Fail-Closed）**：在运行态网关上暂停 Redis / MySQL / RocketMQ 容器或用 Toxiproxy 注入 > 500ms 延迟，实测全部请求在 600ms 内收敛为标准 `503/500001`。
-- **千级混合请求压测与三方 ±5% 对账（PRD #7）**：固定随机种子发 1,000+ 混合请求，采集 `/actuator/prometheus`、MySQL `usage_records` 与 Mock `/_mock/stats` 做自动化三方对账报表。
+- **优雅停机期 `LiteSubscriptionManager` 日志收敛**：在停机阶段 `evictIdleChannels` 定时线程偶发在 RocketMQ Client `STOPPING` 后尝试 `unsubscribeLite` 打印 `WARN` 堆栈，建议在 `shutdown()` 时先停调度器再关 Consumer。
