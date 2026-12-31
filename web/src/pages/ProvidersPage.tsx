@@ -72,6 +72,7 @@ export function ProvidersPage() {
   // Provider upstream key pool
   const [keyModalProvider, setKeyModalProvider] = React.useState<Provider | null>(null);
   const [newUpstreamKey, setNewUpstreamKey] = React.useState('');
+  const [newUpstreamKeyName, setNewUpstreamKeyName] = React.useState('');
   const [savingKey, setSavingKey] = React.useState(false);
   const [togglingKeyId, setTogglingKeyId] = React.useState<number | null>(null);
   const [deleteKeyTarget, setDeleteKeyTarget] = React.useState<ProviderKey | null>(null);
@@ -198,16 +199,22 @@ export function ProvidersPage() {
       pushToast({ tone: 'warning', title: '上游 Key 长度至少 8 位' });
       return;
     }
+    const trimmedName = newUpstreamKeyName.trim();
+    if (trimmedName.length > 64) {
+      pushToast({ tone: 'warning', title: '账号名称长度须 <= 64 字符' });
+      return;
+    }
     setSavingKey(true);
     try {
-      await gatewayApi.addProviderKey(keyModalProvider.id, trimmed);
+      await gatewayApi.addProviderKey(keyModalProvider.id, trimmed, trimmedName || undefined);
       pushToast({
         tone: 'success',
         title: '上游 Key 已加入轮询池',
-        detail: `掩码 ****${trimmed.slice(-4)} 已启用 Round-Robin 轮询`,
+        detail: `${trimmedName ? `${trimmedName} · ` : ''}掩码 ****${trimmed.slice(-4)} 已启用 Round-Robin 轮询`,
       });
       setKeyModalProvider(null);
       setNewUpstreamKey('');
+      setNewUpstreamKeyName('');
       await loadAll(true);
     } catch (err) {
       if (err instanceof GatewayClientError && (err.status === 401 || err.status === 503)) return;
@@ -469,6 +476,7 @@ export function ProvidersPage() {
                             onClick={() => {
                               setKeyModalProvider(provider);
                               setNewUpstreamKey('');
+                              setNewUpstreamKeyName('');
                             }}
                           >
                             + 添加 Key
@@ -492,7 +500,10 @@ export function ProvidersPage() {
                                   onCheckedChange={() => void handleToggleKey(k)}
                                   ariaLabel={`切换上游 Key ${k.keyMask} 启用状态`}
                                 />
-                                <span className="sb-tabular-mono text-xs font-medium text-ink">
+                                {k.name && (
+                                  <span className="text-xs font-medium text-ink">{k.name}</span>
+                                )}
+                                <span className="sb-tabular-mono text-xs font-medium text-ink-secondary">
                                   {k.keyMask}
                                 </span>
                                 {k.status === 'active' ? (
@@ -760,6 +771,7 @@ export function ProvidersPage() {
           if (!open) {
             setKeyModalProvider(null);
             setNewUpstreamKey('');
+            setNewUpstreamKeyName('');
           }
         }}
       >
@@ -778,6 +790,17 @@ export function ProvidersPage() {
             }}
             className="space-y-4"
           >
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-ink" htmlFor="upstream-api-key-name">
+                账号名称（可选）
+              </label>
+              <Input
+                id="upstream-api-key-name"
+                value={newUpstreamKeyName}
+                placeholder="例如 openai-prod-acct-1（用于额度大盘 provider_key 拆分）"
+                onChange={(e) => setNewUpstreamKeyName(e.target.value)}
+              />
+            </div>
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-ink" htmlFor="upstream-api-key">
                 上游 API Key 明文

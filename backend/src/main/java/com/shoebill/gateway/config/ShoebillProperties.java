@@ -103,6 +103,7 @@ public record ShoebillProperties(
     ) {}
 
     public record Grafana(
-            @DefaultValue("") String embedUrl
+            @DefaultValue("") String embedUrl,
+            @DefaultValue("") String quotaEmbedUrl
     ) {}
 }

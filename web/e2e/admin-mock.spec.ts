@@ -47,6 +47,7 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
 
     // Traverse every primary nav view + Design System
     const navExpectations: Array<{ nav: string; heading: string; hash: string }> = [
+      { nav: '额度监控', heading: '账号额度监控', hash: '#/account-quota' },
       { nav: '使用记录', heading: '使用记录', hash: '#/records' },
       { nav: '用户组与容量', heading: '用户组与容量', hash: '#/groups' },
       { nav: '供应商与模型', heading: '供应商与模型', hash: '#/providers' },
@@ -370,8 +371,51 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
     await expect(page.getByText('有未保存更改')).toBeVisible();
 
     await page.getByRole('button', { name: '保存全部设置' }).click();
-    await expect(page.getByText('已保存全部 7 项白名单设置')).toBeVisible();
+    await expect(page.getByText('已保存全部 8 项白名单设置')).toBeVisible();
     await expect(page.getByText('有未保存更改')).toHaveCount(0);
+
+    guard.assertClean();
+  });
+
+  test('M8: Account Quota Dashboard (5h/1w/1m), provider+model & key breakdown, and quota Grafana URL setting', async ({
+    page,
+  }) => {
+    const guard = attachStrictErrorGuard(page);
+    await page.goto('/#/account-quota');
+
+    await expect(page.getByRole('heading', { level: 1, name: '账号额度监控' })).toBeVisible();
+    await expect(page.getByText('近 5 小时消耗')).toBeVisible();
+    await expect(page.getByText('近 1 周消耗 (7d)')).toBeVisible();
+    await expect(page.getByText('近 1 个月消耗 (30d)')).toBeVisible();
+    await expect(page.getByText('供应商 + 模型 5h / 1w / 1m 额度总览')).toBeVisible();
+    await expect(page.getByText('上游账号 Key（provider_key）消耗拆分')).toBeVisible();
+
+    // Verify seed provider + model and provider_key entries appear
+    await expect(page.locator('table').first()).toContainText('Anthropic Direct');
+    await expect(page.locator('table').first()).toContainText('claude-sonnet-4');
+    await expect(page.locator('table').nth(1)).toContainText('anthropic-prod-1');
+
+    // Switch window 5h -> 1w -> 1m and trend mode Cost -> Tokens
+    const winGroup = page.getByRole('group', { name: '额度趋势窗口' });
+    await winGroup.getByRole('button', { name: '1w' }).click();
+    await winGroup.getByRole('button', { name: '1m' }).click();
+    const modeGroup = page.getByRole('group', { name: '趋势指标模式' });
+    await modeGroup.getByRole('button', { name: 'Token 构成' }).click();
+    await expect(page.locator('svg polyline')).toHaveCount(3);
+    await modeGroup.getByRole('button', { name: 'USD 花费' }).click();
+    await expect(page.locator('svg polyline')).toHaveCount(1);
+
+    // Filter by provider
+    await selectRadixOption(page, '按供应商筛选', 'DeepSeek Direct');
+    await expect(page.locator('table').first()).toContainText('deepseek-r1');
+
+    // Verify grafana_quota_embed_url setting validation & save
+    await page.getByRole('button', { name: '去配置 Grafana' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: '系统设置' })).toBeVisible();
+    const quotaUrlInput = page.locator('#grafana_quota_embed_url');
+    await quotaUrlInput.fill('http://127.0.0.1:3000/d/shoebill-account-quota?kiosk');
+    await page.getByRole('button', { name: '保存全部设置' }).click();
+    await expect(page.getByText('已保存全部 8 项白名单设置')).toBeVisible();
 
     guard.assertClean();
   });

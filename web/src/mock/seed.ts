@@ -69,9 +69,9 @@ export function createInitialMockState(): MockDbState {
       status: 'active',
       createTime: '2026-12-20 09:05:00',
       keys: [
-        { id: 101, providerId: 1, keyMask: '****a8f2', status: 'active', createTime: '2026-12-20 09:06:00' },
-        { id: 102, providerId: 1, keyMask: '****39d1', status: 'active', createTime: '2026-12-22 14:20:00' },
-        { id: 103, providerId: 1, keyMask: '****7c09', status: 'disabled', createTime: '2026-12-24 08:11:00' },
+        { id: 101, providerId: 1, name: 'anthropic-prod-1', keyMask: '****a8f2', status: 'active', createTime: '2026-12-20 09:06:00' },
+        { id: 102, providerId: 1, name: 'anthropic-prod-2', keyMask: '****39d1', status: 'active', createTime: '2026-12-22 14:20:00' },
+        { id: 103, providerId: 1, name: 'anthropic-backup', keyMask: '****7c09', status: 'disabled', createTime: '2026-12-24 08:11:00' },
       ],
     },
     {
@@ -82,8 +82,8 @@ export function createInitialMockState(): MockDbState {
       status: 'active',
       createTime: '2026-12-20 09:10:00',
       keys: [
-        { id: 201, providerId: 2, keyMask: '****9e4b', status: 'active', createTime: '2026-12-20 09:12:00' },
-        { id: 202, providerId: 2, keyMask: '****f120', status: 'active', createTime: '2026-12-25 19:00:00' },
+        { id: 201, providerId: 2, name: 'openrouter-main-1', keyMask: '****9e4b', status: 'active', createTime: '2026-12-20 09:12:00' },
+        { id: 202, providerId: 2, name: 'openrouter-main-2', keyMask: '****f120', status: 'active', createTime: '2026-12-25 19:00:00' },
       ],
     },
     {
@@ -94,7 +94,7 @@ export function createInitialMockState(): MockDbState {
       status: 'active',
       createTime: '2026-12-21 15:00:00',
       keys: [
-        { id: 301, providerId: 3, keyMask: '****61bc', status: 'active', createTime: '2026-12-21 15:02:00' },
+        { id: 301, providerId: 3, name: 'deepseek-acct-1', keyMask: '****61bc', status: 'active', createTime: '2026-12-21 15:02:00' },
       ],
     },
   ];
@@ -772,6 +772,7 @@ export function createInitialMockState(): MockDbState {
   const settings: GatewaySettings = {
     service_qps_limit: 500,
     grafana_embed_url: '',
+    grafana_quota_embed_url: '',
     default_max_exec_seconds: 600,
     default_max_wait_seconds: 60,
     default_user_queue_limit: 100,

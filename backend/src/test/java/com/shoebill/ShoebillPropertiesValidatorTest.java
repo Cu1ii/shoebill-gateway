@@ -40,7 +40,7 @@ class ShoebillPropertiesValidatorTest {
                         "pg_user_quota", "cg_gateway_user_quota_sync",
                         true, 60L, "topic_ratelimit_verify", "cg_verify_ratelimit_verify_enqueue"
                 ),
-                new ShoebillProperties.Grafana("")
+                new ShoebillProperties.Grafana("", "")
         );
     }
 

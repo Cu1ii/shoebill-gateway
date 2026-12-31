@@ -11,6 +11,8 @@
         <result column="user_id" property="userId" jdbcType="BIGINT"/>
         <result column="group_id" property="groupId" jdbcType="BIGINT"/>
         <result column="provider_id" property="providerId" jdbcType="BIGINT"/>
+        <result column="provider_key_id" property="providerKeyId" jdbcType="BIGINT"/>
+        <result column="provider_key_name" property="providerKeyName" jdbcType="VARCHAR"/>
         <result column="model_id" property="modelId" jdbcType="BIGINT"/>
         <result column="model_code" property="modelCode" jdbcType="VARCHAR"/>
         <result column="reasoning_effort" property="reasoningEffort" jdbcType="VARCHAR"/>
@@ -31,14 +33,16 @@
     </resultMap>
 
     <sql id="BaseColumns">
-        id, request_id, api_key_id, user_id, group_id, provider_id, model_id, model_code, reasoning_effort,
+        id, request_id, api_key_id, user_id, group_id, provider_id, provider_key_id, provider_key_name,
+        model_id, model_code, reasoning_effort,
         create_time, finish_time, disposition, reject_reason, trigger_condition,
         queue_wait_ms, exec_duration_ms, input_tokens, cached_input_tokens, output_tokens, cost_usd,
         upstream_stopped, is_success, instance_id
     </sql>
 
     <sql id="InsertColumns">
-        request_id, api_key_id, user_id, group_id, provider_id, model_id, model_code, reasoning_effort,
+        request_id, api_key_id, user_id, group_id, provider_id, provider_key_id, provider_key_name,
+        model_id, model_code, reasoning_effort,
         create_time, finish_time, disposition, reject_reason, trigger_condition,
         queue_wait_ms, exec_duration_ms, input_tokens, cached_input_tokens, output_tokens, cost_usd,
         upstream_stopped, is_success, instance_id
@@ -46,7 +50,8 @@
 
     <sql id="RowValues">
         #{r.requestId,jdbcType=VARCHAR}, #{r.apiKeyId,jdbcType=BIGINT}, #{r.userId,jdbcType=BIGINT},
-        #{r.groupId,jdbcType=BIGINT}, #{r.providerId,jdbcType=BIGINT}, #{r.modelId,jdbcType=BIGINT},
+        #{r.groupId,jdbcType=BIGINT}, #{r.providerId,jdbcType=BIGINT}, #{r.providerKeyId,jdbcType=BIGINT},
+        #{r.providerKeyName,jdbcType=VARCHAR}, #{r.modelId,jdbcType=BIGINT},
         #{r.modelCode,jdbcType=VARCHAR}, #{r.reasoningEffort,jdbcType=VARCHAR}, #{r.createTime,jdbcType=TIMESTAMP}, #{r.finishTime,jdbcType=TIMESTAMP},
         #{r.disposition,jdbcType=VARCHAR}, #{r.rejectReason,jdbcType=VARCHAR}, #{r.triggerCondition,jdbcType=VARCHAR},
         #{r.queueWaitMs,jdbcType=BIGINT}, #{r.execDurationMs,jdbcType=BIGINT}, #{r.inputTokens,jdbcType=BIGINT},
@@ -58,7 +63,8 @@
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO usage_records (<include refid="InsertColumns"/>)
         VALUES (#{requestId,jdbcType=VARCHAR}, #{apiKeyId,jdbcType=BIGINT}, #{userId,jdbcType=BIGINT},
-                #{groupId,jdbcType=BIGINT}, #{providerId,jdbcType=BIGINT}, #{modelId,jdbcType=BIGINT},
+                #{groupId,jdbcType=BIGINT}, #{providerId,jdbcType=BIGINT}, #{providerKeyId,jdbcType=BIGINT},
+                #{providerKeyName,jdbcType=VARCHAR}, #{modelId,jdbcType=BIGINT},
                 #{modelCode,jdbcType=VARCHAR}, #{reasoningEffort,jdbcType=VARCHAR}, #{createTime,jdbcType=TIMESTAMP}, #{finishTime,jdbcType=TIMESTAMP},
                 #{disposition,jdbcType=VARCHAR}, #{rejectReason,jdbcType=VARCHAR}, #{triggerCondition,jdbcType=VARCHAR},
                 #{queueWaitMs,jdbcType=BIGINT}, #{execDurationMs,jdbcType=BIGINT}, #{inputTokens,jdbcType=BIGINT},
@@ -156,5 +162,70 @@
         WHERE create_time &gt;= #{since,jdbcType=TIMESTAMP}
         ORDER BY create_time DESC, id DESC
         LIMIT #{limit,jdbcType=INTEGER}
+    </select>
+
+    <select id="selectProviderModelWindowStats"
+            resultType="com.shoebill.gateway.mapper.entity.ProviderModelWindowAggRow">
+        SELECT
+            provider_id AS providerId,
+            provider_key_id AS providerKeyId,
+            MAX(provider_key_name) AS providerKeyName,
+            model_id AS modelId,
+            MAX(model_code) AS modelCode,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since5h,jdbcType=TIMESTAMP} THEN 1 ELSE 0 END), 0) AS requests5h,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since5h,jdbcType=TIMESTAMP} THEN input_tokens ELSE 0 END), 0) AS inputTokens5h,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since5h,jdbcType=TIMESTAMP} THEN cached_input_tokens ELSE 0 END), 0) AS cachedInputTokens5h,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since5h,jdbcType=TIMESTAMP} THEN output_tokens ELSE 0 END), 0) AS outputTokens5h,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since5h,jdbcType=TIMESTAMP} THEN cost_usd ELSE 0 END), 0) AS costUsd5h,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since7d,jdbcType=TIMESTAMP} THEN 1 ELSE 0 END), 0) AS requests1w,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since7d,jdbcType=TIMESTAMP} THEN input_tokens ELSE 0 END), 0) AS inputTokens1w,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since7d,jdbcType=TIMESTAMP} THEN cached_input_tokens ELSE 0 END), 0) AS cachedInputTokens1w,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since7d,jdbcType=TIMESTAMP} THEN output_tokens ELSE 0 END), 0) AS outputTokens1w,
+            COALESCE(SUM(CASE WHEN create_time &gt;= #{since7d,jdbcType=TIMESTAMP} THEN cost_usd ELSE 0 END), 0) AS costUsd1w,
+            COUNT(id) AS requests1m,
+            COALESCE(SUM(input_tokens), 0) AS inputTokens1m,
+            COALESCE(SUM(cached_input_tokens), 0) AS cachedInputTokens1m,
+            COALESCE(SUM(output_tokens), 0) AS outputTokens1m,
+            COALESCE(SUM(cost_usd), 0) AS costUsd1m
+        FROM usage_records
+        WHERE create_time &gt;= #{since30d,jdbcType=TIMESTAMP}
+          AND provider_id IS NOT NULL
+          AND model_id IS NOT NULL
+        <if test="providerId != null">
+          AND provider_id = #{providerId,jdbcType=BIGINT}
+        </if>
+        <if test="providerKeyId != null">
+          AND provider_key_id = #{providerKeyId,jdbcType=BIGINT}
+        </if>
+        <if test="modelId != null">
+          AND model_id = #{modelId,jdbcType=BIGINT}
+        </if>
+        GROUP BY provider_id, provider_key_id, model_id
+    </select>
+
+    <select id="selectAccountQuotaTrend"
+            resultType="com.shoebill.gateway.mapper.entity.AccountQuotaTrendAggRow">
+        SELECT
+            FLOOR(TIMESTAMPDIFF(SECOND, #{since,jdbcType=TIMESTAMP}, create_time) / #{bucketSeconds,jdbcType=BIGINT}) AS bucketIndex,
+            COUNT(id) AS requestCount,
+            COALESCE(SUM(input_tokens), 0) AS inputTokens,
+            COALESCE(SUM(cached_input_tokens), 0) AS cachedInputTokens,
+            COALESCE(SUM(output_tokens), 0) AS outputTokens,
+            COALESCE(SUM(cost_usd), 0) AS costUsd
+        FROM usage_records
+        WHERE create_time &gt;= #{since,jdbcType=TIMESTAMP}
+          AND provider_id IS NOT NULL
+          AND model_id IS NOT NULL
+        <if test="providerId != null">
+          AND provider_id = #{providerId,jdbcType=BIGINT}
+        </if>
+        <if test="providerKeyId != null">
+          AND provider_key_id = #{providerKeyId,jdbcType=BIGINT}
+        </if>
+        <if test="modelId != null">
+          AND model_id = #{modelId,jdbcType=BIGINT}
+        </if>
+        GROUP BY bucketIndex
+        ORDER BY bucketIndex ASC
     </select>
 </mapper>

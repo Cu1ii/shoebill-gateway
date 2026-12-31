@@ -23,6 +23,8 @@ import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.GroupModelPolicy;
 import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.GroupPolicy;
 import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.KeyIdentity;
 import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.ModelPolicy;
+import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.ProviderKeyMeta;
+import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.UpstreamKeyCredential;
 import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.UserIdentity;
 import com.shoebill.ratelimiter.CapacityMath;
 import com.shoebill.ratelimiter.PolicyParams;
@@ -279,10 +281,26 @@ public class ConfigSnapshotStore implements SmartInitializingSingleton, Disposab
             providerMap.put(p.getId(), p);
         }
         Map<Long, List<String>> activeKeysByProvider = new HashMap<>();
+        Map<Long, List<UpstreamKeyCredential>> activeKeyCredsByProvider = new HashMap<>();
+        Map<Long, ProviderKeyMeta> byProviderKeyId = new HashMap<>();
         for (ProviderKeyRow pk : providerKeys) {
+            String rawKey = pk.getApiKey() == null ? "" : pk.getApiKey();
+            String keyMask = rawKey.length() >= 4 ? "****" + rawKey.substring(rawKey.length() - 4) : "****";
+            String keyName = (pk.getName() == null || pk.getName().isBlank())
+                    ? "key-" + pk.getId()
+                    : pk.getName();
+            byProviderKeyId.put(pk.getId(), new ProviderKeyMeta(
+                    pk.getId(),
+                    pk.getProviderId(),
+                    keyName,
+                    keyMask,
+                    pk.getStatus()
+            ));
             if ("active".equals(pk.getStatus())) {
                 activeKeysByProvider.computeIfAbsent(pk.getProviderId(), id -> new ArrayList<>())
-                        .add(pk.getApiKey());
+                        .add(rawKey);
+                activeKeyCredsByProvider.computeIfAbsent(pk.getProviderId(), id -> new ArrayList<>())
+                        .add(new UpstreamKeyCredential(pk.getId(), keyName, rawKey));
             }
         }
 
@@ -293,6 +311,7 @@ public class ConfigSnapshotStore implements SmartInitializingSingleton, Disposab
             boolean providerActive = p != null && "active".equals(p.getStatus());
             String effectiveStatus = ("active".equals(m.getStatus()) && providerActive) ? "active" : "disabled";
             List<String> upstreamKeys = activeKeysByProvider.getOrDefault(m.getProviderId(), List.of());
+            List<UpstreamKeyCredential> upstreamCreds = activeKeyCredsByProvider.getOrDefault(m.getProviderId(), List.of());
             ModelPolicy mp = new ModelPolicy(
                     m.getId(),
                     m.getModelCode(),
@@ -314,7 +333,8 @@ public class ConfigSnapshotStore implements SmartInitializingSingleton, Disposab
                             : m.getCachedInputPricePerMillion(),
                     m.getOutputPricePerMillion() == null ? TokenSettlementMath.ZERO_USD : m.getOutputPricePerMillion(),
                     effectiveStatus,
-                    upstreamKeys
+                    upstreamKeys,
+                    upstreamCreds
             );
             modelByCode.put(mp.modelCode(), mp);
             modelById.put(mp.modelId(), mp);
@@ -357,6 +377,7 @@ public class ConfigSnapshotStore implements SmartInitializingSingleton, Disposab
         BigDecimal qps = parsePositiveDecimal(settingsMap.get("service_qps_limit"),
                 properties.ratelimiter().defaultServiceQps(), "service_qps_limit");
         String grafanaUrl = settingsMap.getOrDefault("grafana_embed_url", properties.grafana().embedUrl());
+        String grafanaQuotaUrl = settingsMap.getOrDefault("grafana_quota_embed_url", properties.grafana().quotaEmbedUrl());
         long defMaxExec = parsePositiveLong(settingsMap.get("default_max_exec_seconds"),
                 properties.ratelimiter().defaultMaxExecSeconds(), "default_max_exec_seconds");
         long defMaxWait = parsePositiveLong(settingsMap.get("default_max_wait_seconds"),
@@ -373,8 +394,8 @@ public class ConfigSnapshotStore implements SmartInitializingSingleton, Disposab
 
         String fp = computeFingerprint(groups, users, keys, providers, providerKeys, models, groupModels, settingsRows);
         return new SnapshotBuildResult(
-                keyMap, userMap, groupMap, modelByCode, modelById, gmMap, gmList, settingsMap,
-                qps, grafanaUrl, defMaxExec, defMaxWait, defQueueLimit, hardCap, starvationSec, fp
+                keyMap, userMap, groupMap, modelByCode, modelById, gmMap, gmList, byProviderKeyId, settingsMap,
+                qps, grafanaUrl, grafanaQuotaUrl, defMaxExec, defMaxWait, defQueueLimit, hardCap, starvationSec, fp
         );
     }
 
@@ -440,8 +461,8 @@ public class ConfigSnapshotStore implements SmartInitializingSingleton, Disposab
         }
         sb.append("[PK]");
         for (ProviderKeyRow pk : providerKeys) {
-            sb.append(pk.getId()).append('|').append(n(pk.getProviderId())).append('|').append(n(pk.getApiKey()))
-                    .append('|').append(n(pk.getStatus())).append(';');
+            sb.append(pk.getId()).append('|').append(n(pk.getProviderId())).append('|').append(n(pk.getName()))
+                    .append('|').append(n(pk.getApiKey())).append('|').append(n(pk.getStatus())).append(';');
         }
         sb.append("[M]");
         for (ModelRow m : models) {
@@ -498,9 +519,11 @@ public class ConfigSnapshotStore implements SmartInitializingSingleton, Disposab
             Map<Long, ModelPolicy> byModelId,
             Map<String, GroupModelPolicy> byGroupModel,
             List<GroupModelPolicy> allGroupModels,
+            Map<Long, ProviderKeyMeta> byProviderKeyId,
             Map<String, String> settings,
             BigDecimal serviceQpsLimit,
             String grafanaEmbedUrl,
+            String grafanaQuotaEmbedUrl,
             long defaultMaxExecSeconds,
             long defaultMaxWaitSeconds,
             long defaultUserQueueLimit,
@@ -510,9 +533,10 @@ public class ConfigSnapshotStore implements SmartInitializingSingleton, Disposab
     ) {
         GatewayConfigSnapshot snapshotWithVersion(long ver) {
             return new GatewayConfigSnapshot(
-                    byKeyHash, byUserId, byGroupId, byModelCode, byModelId, byGroupModel, allGroupModels, settings,
-                    serviceQpsLimit, grafanaEmbedUrl, defaultMaxExecSeconds, defaultMaxWaitSeconds,
-                    defaultUserQueueLimit, nonCancellableHardCapSeconds, starvationProtectSeconds, fingerprint, ver
+                    byKeyHash, byUserId, byGroupId, byModelCode, byModelId, byGroupModel, allGroupModels,
+                    byProviderKeyId, settings, serviceQpsLimit, grafanaEmbedUrl, grafanaQuotaEmbedUrl,
+                    defaultMaxExecSeconds, defaultMaxWaitSeconds, defaultUserQueueLimit,
+                    nonCancellableHardCapSeconds, starvationProtectSeconds, fingerprint, ver
             );
         }
     }

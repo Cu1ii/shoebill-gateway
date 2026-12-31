@@ -290,7 +290,10 @@ public class AdminService {
         }
         ProviderKeyRow row = new ProviderKeyRow();
         row.setProviderId(providerId);
-        row.setName("key-" + System.currentTimeMillis());
+        String keyName = (req.name() != null && !req.name().isBlank())
+                ? req.name().trim()
+                : "key-" + System.currentTimeMillis();
+        row.setName(keyName);
         row.setApiKey(req.apiKey().trim());
         row.setStatus("active");
         providerKeyMapper.insert(row);
@@ -733,6 +736,7 @@ public class AdminService {
         return new GatewaySettingsDto(
                 snap.serviceQpsLimit().longValue(),
                 snap.grafanaEmbedUrl(),
+                snap.grafanaQuotaEmbedUrl(),
                 snap.defaultMaxExecSeconds(),
                 snap.defaultMaxWaitSeconds(),
                 snap.defaultUserQueueLimit(),
@@ -770,9 +774,11 @@ public class AdminService {
     private static ProviderKeyDto toProviderKeyDto(ProviderKeyRow row) {
         String raw = row.getApiKey() == null ? "" : row.getApiKey();
         String mask = raw.length() >= 4 ? "****" + raw.substring(raw.length() - 4) : "****";
+        String name = (row.getName() == null || row.getName().isBlank()) ? "key-" + row.getId() : row.getName();
         return new ProviderKeyDto(
                 row.getId(),
                 row.getProviderId(),
+                name,
                 mask,
                 row.getStatus(),
                 formatDt(row.getCreateTime())

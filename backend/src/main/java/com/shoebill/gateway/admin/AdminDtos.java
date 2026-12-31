@@ -51,10 +51,15 @@ public final class AdminDtos {
     public record ProviderKeyDto(
             long id,
             long providerId,
+            String name,
             String keyMask,
             String status,
             String createTime
-    ) {}
+    ) {
+        public ProviderKeyDto(long id, long providerId, String keyMask, String status, String createTime) {
+            this(id, providerId, "", keyMask, status, createTime);
+        }
+    }
 
     public record ProviderDto(
             long id,
@@ -80,8 +85,13 @@ public final class AdminDtos {
     ) {}
 
     public record ProviderKeyCreateReq(
-            String apiKey
-    ) {}
+            String apiKey,
+            String name
+    ) {
+        public ProviderKeyCreateReq(String apiKey) {
+            this(apiKey, null);
+        }
+    }
 
     public record StatusUpdateReq(
             String status
@@ -214,6 +224,7 @@ public final class AdminDtos {
     public record GatewaySettingsDto(
             @JsonProperty("service_qps_limit") Long serviceQpsLimit,
             @JsonProperty("grafana_embed_url") String grafanaEmbedUrl,
+            @JsonProperty("grafana_quota_embed_url") String grafanaQuotaEmbedUrl,
             @JsonProperty("default_max_exec_seconds") Long defaultMaxExecSeconds,
             @JsonProperty("default_max_wait_seconds") Long defaultMaxWaitSeconds,
             @JsonProperty("default_user_queue_limit") Long defaultUserQueueLimit,
@@ -227,6 +238,7 @@ public final class AdminDtos {
     public record SettingsUpdateReq(
             @JsonProperty("service_qps_limit") Long serviceQpsLimit,
             @JsonProperty("grafana_embed_url") String grafanaEmbedUrl,
+            @JsonProperty("grafana_quota_embed_url") String grafanaQuotaEmbedUrl,
             @JsonProperty("default_max_exec_seconds") Long defaultMaxExecSeconds,
             @JsonProperty("default_max_wait_seconds") Long defaultMaxWaitSeconds,
             @JsonProperty("default_user_queue_limit") Long defaultUserQueueLimit,
@@ -240,6 +252,9 @@ public final class AdminDtos {
             }
             if (grafanaEmbedUrl != null) {
                 values.put("grafana_embed_url", grafanaEmbedUrl);
+            }
+            if (grafanaQuotaEmbedUrl != null) {
+                values.put("grafana_quota_embed_url", grafanaQuotaEmbedUrl);
             }
             if (defaultMaxExecSeconds != null) {
                 values.put("default_max_exec_seconds", defaultMaxExecSeconds);
@@ -336,5 +351,64 @@ public final class AdminDtos {
             long userQueueLimit,
             String triggerState,
             boolean starvationReserved
+    ) {}
+
+    public record AccountQuotaWindowSummary(
+            BigDecimal costUsd,
+            long inputTokens,
+            long uncachedInputTokens,
+            long cachedInputTokens,
+            long outputTokens,
+            long totalTokens,
+            String cacheHitRate,
+            long requestCount
+    ) {}
+
+    public record ProviderModelQuotaRow(
+            long providerId,
+            String providerName,
+            long modelId,
+            String modelCode,
+            String upstreamModel,
+            BigDecimal inputPricePerMillion,
+            BigDecimal cachedInputPricePerMillion,
+            BigDecimal outputPricePerMillion,
+            AccountQuotaWindowSummary w5h,
+            AccountQuotaWindowSummary w1w,
+            AccountQuotaWindowSummary w1m
+    ) {}
+
+    public record ProviderKeyModelQuotaRow(
+            long providerId,
+            String providerName,
+            Long providerKeyId,
+            String providerKeyName,
+            String providerKeyMask,
+            long modelId,
+            String modelCode,
+            AccountQuotaWindowSummary w5h,
+            AccountQuotaWindowSummary w1w,
+            AccountQuotaWindowSummary w1m
+    ) {}
+
+    public record AccountQuotaTrendPoint(
+            String label,
+            BigDecimal costUsd,
+            long uncachedInputTokens,
+            long cachedInputTokens,
+            long outputTokens,
+            long requestCount
+    ) {}
+
+    public record AccountQuotaDashboardResponse(
+            String updatedTime,
+            String grafanaQuotaEmbedUrl,
+            String activeWindow,
+            AccountQuotaWindowSummary summary5h,
+            AccountQuotaWindowSummary summary1w,
+            AccountQuotaWindowSummary summary1m,
+            List<ProviderModelQuotaRow> providerModels,
+            List<ProviderKeyModelQuotaRow> providerKeyModels,
+            List<AccountQuotaTrendPoint> trend
     ) {}
 }

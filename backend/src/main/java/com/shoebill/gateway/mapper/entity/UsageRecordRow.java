@@ -10,6 +10,8 @@ public class UsageRecordRow {
     private Long userId;
     private Long groupId;
     private Long providerId;
+    private Long providerKeyId;
+    private String providerKeyName;
     private Long modelId;
     private String modelCode;
     private String reasoningEffort;
@@ -74,6 +76,22 @@ public class UsageRecordRow {
 
     public void setProviderId(Long providerId) {
         this.providerId = providerId;
+    }
+
+    public Long getProviderKeyId() {
+        return providerKeyId;
+    }
+
+    public void setProviderKeyId(Long providerKeyId) {
+        this.providerKeyId = providerKeyId;
+    }
+
+    public String getProviderKeyName() {
+        return providerKeyName;
+    }
+
+    public void setProviderKeyName(String providerKeyName) {
+        this.providerKeyName = providerKeyName;
     }
 
     public Long getModelId() {

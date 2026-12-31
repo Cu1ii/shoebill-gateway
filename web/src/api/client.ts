@@ -1,4 +1,6 @@
 import type {
+  AccountQuotaDashboardResponse,
+  AccountQuotaWindow,
   ApiErrorResponse,
   ApiKeyItem,
   CreateKeyResponse,
@@ -142,6 +144,31 @@ export const gatewayApi = {
     return requestJson<DashboardLiveResponse>(`/admin/api/dashboard/live${suffix}`);
   },
 
+  getAccountQuotaDashboard(params?: {
+    providerId?: number;
+    providerKeyId?: number;
+    modelId?: number;
+    window?: AccountQuotaWindow;
+  }): Promise<AccountQuotaDashboardResponse> {
+    if (USE_MOCK) {
+      return runMock(() =>
+        mockStore.getAccountQuotaDashboard(
+          params?.providerId,
+          params?.providerKeyId,
+          params?.modelId,
+          params?.window,
+        ),
+      );
+    }
+    const qs = new URLSearchParams();
+    if (params?.providerId) qs.set('providerId', String(params.providerId));
+    if (params?.providerKeyId) qs.set('providerKeyId', String(params.providerKeyId));
+    if (params?.modelId) qs.set('modelId', String(params.modelId));
+    if (params?.window) qs.set('window', params.window);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<AccountQuotaDashboardResponse>(`/admin/api/dashboard/account-quota${suffix}`);
+  },
+
   getRecords(query: UsageRecordsQuery): Promise<UsageRecordsPage> {
     if (USE_MOCK) {
       return runMock(() => mockStore.getRecords(query));
@@ -211,11 +238,11 @@ export const gatewayApi = {
     return requestJson<void>(`/admin/api/providers/${id}`, { method: 'DELETE' });
   },
 
-  addProviderKey(providerId: number, apiKey: string): Promise<ProviderKey> {
-    if (USE_MOCK) return runMock(() => mockStore.addProviderKey(providerId, apiKey));
+  addProviderKey(providerId: number, apiKey: string, name?: string): Promise<ProviderKey> {
+    if (USE_MOCK) return runMock(() => mockStore.addProviderKey(providerId, apiKey, name));
     return requestJson<ProviderKey>(`/admin/api/providers/${providerId}/keys`, {
       method: 'POST',
-      body: JSON.stringify({ apiKey }),
+      body: JSON.stringify(name && name.trim() ? { apiKey, name: name.trim() } : { apiKey }),
     });
   },
 

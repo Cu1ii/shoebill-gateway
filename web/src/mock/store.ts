@@ -1,4 +1,8 @@
 import type {
+  AccountQuotaDashboardResponse,
+  AccountQuotaTrendPoint,
+  AccountQuotaWindow,
+  AccountQuotaWindowSummary,
   ApiErrorResponse,
   ApiKeyItem,
   CreateKeyResponse,
@@ -11,6 +15,8 @@ import type {
   ModelConfig,
   Provider,
   ProviderKey,
+  ProviderKeyModelQuotaRow,
+  ProviderModelQuotaRow,
   QuotaPeriod,
   ResourceStatus,
   UpsertGroupModelItem,
@@ -456,16 +462,21 @@ class MockStore {
     this.state.providers = this.state.providers.filter((p) => p.id !== id);
   }
 
-  addProviderKey(providerId: number, rawKey: string): ProviderKey {
+  addProviderKey(providerId: number, rawKey: string, name?: string): ProviderKey {
     const provider = this.state.providers.find((p) => p.id === providerId);
     if (!provider) throw new MockApiError(404, '400004', '供应商不存在');
     const trimmed = rawKey.trim();
     if (trimmed.length < 8) {
       throw new MockApiError(400, '400001', '上游 API Key 长度至少 8 位');
     }
+    const keyName = name && name.trim() ? name.trim() : `key-${Date.now()}`;
+    if (keyName.length > 64) {
+      throw new MockApiError(400, '400001', '上游账号 Key 名称长度须 <= 64');
+    }
     const created: ProviderKey = {
       id: ++this.state.nextId,
       providerId,
+      name: keyName,
       keyMask: `****${trimmed.slice(-4)}`,
       status: 'active',
       createTime: nowFormatted(),
@@ -701,8 +712,209 @@ class MockStore {
     if (next.grafana_embed_url && !/^https?:\/\//.test(next.grafana_embed_url)) {
       throw new MockApiError(400, '400001', 'Grafana URL 必须以 http:// 或 https:// 开头');
     }
+    if (next.grafana_quota_embed_url && !/^https?:\/\//.test(next.grafana_quota_embed_url)) {
+      throw new MockApiError(400, '400001', 'Grafana 额度大盘 URL 必须以 http:// 或 https:// 开头');
+    }
     this.state.settings = next;
     return this.clone(this.state.settings);
+  }
+
+  getAccountQuotaDashboard(
+    providerId?: number,
+    providerKeyId?: number,
+    modelId?: number,
+    window: AccountQuotaWindow = '5h',
+  ): AccountQuotaDashboardResponse {
+    const makeSummary = (
+      costUsd: number,
+      uncached: number,
+      cached: number,
+      output: number,
+      reqs: number,
+    ): AccountQuotaWindowSummary => {
+      const inputTokens = uncached + cached;
+      const totalTokens = inputTokens + output;
+      const cacheHitRate =
+        inputTokens === 0 ? '0.0%' : `${((cached * 100) / inputTokens).toFixed(1)}%`;
+      return {
+        costUsd: Number(costUsd.toFixed(6)),
+        inputTokens,
+        uncachedInputTokens: uncached,
+        cachedInputTokens: cached,
+        outputTokens: output,
+        totalTokens,
+        cacheHitRate,
+        requestCount: reqs,
+      };
+    };
+
+    const sumSummaries = (list: AccountQuotaWindowSummary[]): AccountQuotaWindowSummary => {
+      let cost = 0;
+      let uncached = 0;
+      let cached = 0;
+      let output = 0;
+      let reqs = 0;
+      for (const s of list) {
+        cost += s.costUsd;
+        uncached += s.uncachedInputTokens;
+        cached += s.cachedInputTokens;
+        output += s.outputTokens;
+        reqs += s.requestCount;
+      }
+      return makeSummary(cost, uncached, cached, output, reqs);
+    };
+
+    const keyModelsAll: ProviderKeyModelQuotaRow[] = [];
+    for (const model of this.state.models) {
+      const provider = this.state.providers.find((p) => p.id === model.providerId);
+      if (!provider) continue;
+      const keys = provider.keys.length > 0 ? provider.keys : [];
+      keys.forEach((k, idx) => {
+        if (providerId && provider.id !== providerId) return;
+        if (providerKeyId && k.id !== providerKeyId) return;
+        if (modelId && model.id !== modelId) return;
+        if (k.status !== 'active' && idx > 0) return;
+
+        const baseScale = (model.id === 10 ? 1.4 : model.id === 11 ? 1.1 : 0.65) * (idx === 0 ? 1 : 0.72);
+        const u5 = Math.round(18_000 * baseScale);
+        const c5 = Math.round(28_000 * baseScale);
+        const o5 = Math.round(6_400 * baseScale);
+        const costFor = (u: number, c: number, o: number) =>
+          (u * model.inputPricePerMillion +
+            c * model.cachedInputPricePerMillion +
+            o * model.outputPricePerMillion) /
+          1_000_000;
+
+        const w5h = makeSummary(costFor(u5, c5, o5), u5, c5, o5, Math.max(1, Math.round(34 * baseScale)));
+        const w1w = makeSummary(
+          costFor(u5 * 14, c5 * 16, o5 * 14),
+          u5 * 14,
+          c5 * 16,
+          o5 * 14,
+          Math.max(1, Math.round(460 * baseScale)),
+        );
+        const w1m = makeSummary(
+          costFor(u5 * 52, c5 * 60, o5 * 50),
+          u5 * 52,
+          c5 * 60,
+          o5 * 50,
+          Math.max(1, Math.round(1820 * baseScale)),
+        );
+
+        keyModelsAll.push({
+          providerId: provider.id,
+          providerName: provider.name,
+          providerKeyId: k.id,
+          providerKeyName: k.name ?? `key-${k.id}`,
+          providerKeyMask: k.keyMask,
+          modelId: model.id,
+          modelCode: model.modelCode,
+          w5h,
+          w1w,
+          w1m,
+        });
+      });
+    }
+
+    const pmMap = new Map<string, ProviderModelQuotaRow>();
+    for (const row of keyModelsAll) {
+      const key = `${row.providerId}:${row.modelId}`;
+      const existing = pmMap.get(key);
+      if (!existing) {
+        const m = this.state.models.find((item) => item.id === row.modelId);
+        pmMap.set(key, {
+          providerId: row.providerId,
+          providerName: row.providerName,
+          modelId: row.modelId,
+          modelCode: row.modelCode,
+          upstreamModel: m?.upstreamModel ?? row.modelCode,
+          inputPricePerMillion: m?.inputPricePerMillion ?? 0,
+          cachedInputPricePerMillion: m?.cachedInputPricePerMillion ?? 0,
+          outputPricePerMillion: m?.outputPricePerMillion ?? 0,
+          w5h: row.w5h,
+          w1w: row.w1w,
+          w1m: row.w1m,
+        });
+      } else {
+        existing.w5h = sumSummaries([existing.w5h, row.w5h]);
+        existing.w1w = sumSummaries([existing.w1w, row.w1w]);
+        existing.w1m = sumSummaries([existing.w1m, row.w1m]);
+      }
+    }
+
+    if (!providerKeyId) {
+      for (const m of this.state.models) {
+        if (providerId && m.providerId !== providerId) continue;
+        if (modelId && m.id !== modelId) continue;
+        const key = `${m.providerId}:${m.id}`;
+        if (!pmMap.has(key)) {
+          const zero = makeSummary(0, 0, 0, 0, 0);
+          pmMap.set(key, {
+            providerId: m.providerId,
+            providerName: m.providerName,
+            modelId: m.id,
+            modelCode: m.modelCode,
+            upstreamModel: m.upstreamModel,
+            inputPricePerMillion: m.inputPricePerMillion,
+            cachedInputPricePerMillion: m.cachedInputPricePerMillion,
+            outputPricePerMillion: m.outputPricePerMillion,
+            w5h: zero,
+            w1w: zero,
+            w1m: zero,
+          });
+        }
+      }
+    }
+
+    const providerModels = Array.from(pmMap.values()).sort((a, b) => b.w1m.costUsd - a.w1m.costUsd);
+    const providerKeyModels = [...keyModelsAll].sort((a, b) => b.w1m.costUsd - a.w1m.costUsd);
+
+    const summary5h = sumSummaries(providerKeyModels.map((r) => r.w5h));
+    const summary1w = sumSummaries(providerKeyModels.map((r) => r.w1w));
+    const summary1m = sumSummaries(providerKeyModels.map((r) => r.w1m));
+
+    const activeSummary = window === '1w' ? summary1w : window === '1m' ? summary1m : summary5h;
+    const bucketCount = window === '1w' ? 14 : 15;
+    const labels5h = [
+      '07:00', '07:20', '07:40', '08:00', '08:20', '08:40', '09:00', '09:20',
+      '09:40', '10:00', '10:20', '10:40', '11:00', '11:20', '现在',
+    ];
+    const labels1w = [
+      '12-25 00:00', '12-25 12:00', '12-26 00:00', '12-26 12:00', '12-27 00:00', '12-27 12:00',
+      '12-28 00:00', '12-28 12:00', '12-29 00:00', '12-29 12:00', '12-30 00:00', '12-30 12:00',
+      '12-31 00:00', '现在',
+    ];
+    const labels1m = [
+      '12-03', '12-05', '12-07', '12-09', '12-11', '12-13', '12-15', '12-17',
+      '12-19', '12-21', '12-23', '12-25', '12-27', '12-29', '现在',
+    ];
+    const labels = window === '1w' ? labels1w : window === '1m' ? labels1m : labels5h;
+    const weights = Array.from({ length: bucketCount }, (_, i) => 0.65 + ((i * 5) % 7) * 0.1);
+    const weightSum = weights.reduce((acc, w) => acc + w, 0);
+
+    const trend: AccountQuotaTrendPoint[] = labels.map((label, i) => {
+      const ratio = weights[i] / weightSum;
+      return {
+        label,
+        costUsd: Number((activeSummary.costUsd * ratio).toFixed(6)),
+        uncachedInputTokens: Math.round(activeSummary.uncachedInputTokens * ratio),
+        cachedInputTokens: Math.round(activeSummary.cachedInputTokens * ratio),
+        outputTokens: Math.round(activeSummary.outputTokens * ratio),
+        requestCount: Math.round(activeSummary.requestCount * ratio),
+      };
+    });
+
+    return {
+      updatedTime: nowFormatted(),
+      grafanaQuotaEmbedUrl: this.state.settings.grafana_quota_embed_url,
+      activeWindow: window,
+      summary5h,
+      summary1w,
+      summary1m,
+      providerModels,
+      providerKeyModels,
+      trend,
+    };
   }
 }
 

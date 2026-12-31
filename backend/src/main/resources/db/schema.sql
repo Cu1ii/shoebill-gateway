@@ -129,6 +129,8 @@ CREATE TABLE IF NOT EXISTS usage_records (
   user_id BIGINT NULL COMMENT '用户 ID，未识别用户时为 NULL',
   group_id BIGINT NULL COMMENT '用户组 ID，未识别用户组时为 NULL',
   provider_id BIGINT NULL COMMENT '供应商 ID，未匹配模型时为 NULL',
+  provider_key_id BIGINT NULL COMMENT '上游账号 Key ID，未发起上游调用或历史记录为 NULL',
+  provider_key_name VARCHAR(64) NULL COMMENT '上游账号 Key 名称快照',
   model_id BIGINT NULL COMMENT '模型 ID，未匹配模型时为 NULL',
   model_code VARCHAR(128) NOT NULL DEFAULT '' COMMENT '请求模型标识快照',
   reasoning_effort VARCHAR(32) NULL COMMENT '请求指定的模型推理强度（如 low/medium/high/xhigh），未指定为 NULL',
@@ -152,6 +154,7 @@ CREATE TABLE IF NOT EXISTS usage_records (
   KEY idx_user_time (user_id, create_time),
   KEY idx_group_model_time (group_id, model_id, create_time),
   KEY idx_key_time (api_key_id, create_time),
+  KEY idx_provider_model_time (provider_id, model_id, create_time),
   KEY idx_disposition_time (disposition, create_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='使用记录表：每次请求终态异步写入，不存提示词内容';
 
@@ -168,6 +171,10 @@ WHERE NOT EXISTS (SELECT 1 FROM gateway_settings WHERE setting_key = 'service_qp
 INSERT INTO gateway_settings (setting_key, setting_value, value_type, description)
 SELECT 'grafana_embed_url', '', 'string', 'Grafana 匿名只读嵌入 URL，为空时大盘页展示配置提示' FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM gateway_settings WHERE setting_key = 'grafana_embed_url');
+
+INSERT INTO gateway_settings (setting_key, setting_value, value_type, description)
+SELECT 'grafana_quota_embed_url', '', 'string', '账号额度监控大盘 Grafana 匿名只读嵌入 URL，为空时展示内置聚合大盘' FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM gateway_settings WHERE setting_key = 'grafana_quota_embed_url');
 
 INSERT INTO gateway_settings (setting_key, setting_value, value_type, description)
 SELECT 'default_max_exec_seconds', '600', 'number', '默认单请求最长执行时间（秒），默认 600 秒' FROM DUAL

@@ -66,6 +66,7 @@ public class ShoebillReporterImpl implements ShoebillReporter {
         String model = safe(event.modelCode(), "unknown");
         String group = safe(event.groupName(), "unknown");
         String provider = safe(event.providerName(), "unknown");
+        String providerKey = safe(event.providerKeyName(), "none");
         String disposition = safe(event.disposition(), "unknown");
         String rejectReason = safe(event.rejectReason(), "none");
         String triggerCondition = safe(event.triggerCondition(), "none");
@@ -112,7 +113,50 @@ public class ShoebillReporterImpl implements ShoebillReporter {
                     .tag("provider", provider)
                     .register(meterRegistry));
             costCounter.increment(event.costUsd().doubleValue());
+
+            String acctCostKey = "acct_cost:" + provider + '|' + providerKey + '|' + model;
+            Counter acctCostCounter = counterCache.computeIfAbsent(acctCostKey, k -> Counter.builder("shoebill.account.cost.usd")
+                    .tag("provider", provider)
+                    .tag("provider_key", providerKey)
+                    .tag("model", model)
+                    .register(meterRegistry));
+            acctCostCounter.increment(event.costUsd().doubleValue());
         }
+
+        long uncachedInput = Math.max(0L, event.inputTokens() - event.cachedInputTokens());
+        recordTokenMetric(provider, providerKey, model, "uncached_input", uncachedInput);
+        recordTokenMetric(provider, providerKey, model, "cached_input", event.cachedInputTokens());
+        recordTokenMetric(provider, providerKey, model, "output", event.outputTokens());
+
+        if (!"none".equals(providerKey)) {
+            String acctReqKey = "acct_req:" + provider + '|' + providerKey + '|' + model;
+            Counter acctReqCounter = counterCache.computeIfAbsent(acctReqKey, k -> Counter.builder("shoebill.account.requests")
+                    .tag("provider", provider)
+                    .tag("provider_key", providerKey)
+                    .tag("model", model)
+                    .register(meterRegistry));
+            acctReqCounter.increment();
+        }
+    }
+
+    private void recordTokenMetric(
+            String provider,
+            String providerKey,
+            String model,
+            String tokenType,
+            long amount
+    ) {
+        if (amount <= 0L) {
+            return;
+        }
+        String key = "tok:" + provider + '|' + providerKey + '|' + model + '|' + tokenType;
+        Counter counter = counterCache.computeIfAbsent(key, k -> Counter.builder("shoebill.tokens")
+                .tag("provider", provider)
+                .tag("provider_key", providerKey)
+                .tag("model", model)
+                .tag("token_type", tokenType)
+                .register(meterRegistry));
+        counter.increment(amount);
     }
 
     @Override

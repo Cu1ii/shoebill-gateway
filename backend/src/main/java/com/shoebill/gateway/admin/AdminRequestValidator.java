@@ -18,6 +18,7 @@ public class AdminRequestValidator {
     private static final Set<String> SETTING_KEYS = Set.of(
             "service_qps_limit",
             "grafana_embed_url",
+            "grafana_quota_embed_url",
             "default_max_exec_seconds",
             "default_max_wait_seconds",
             "default_user_queue_limit",
@@ -100,12 +101,19 @@ public class AdminRequestValidator {
         if (req == null) {
             throw invalid("上游 Key 参数不能为空");
         }
-        validateProviderKeyCreate(req.apiKey());
+        validateProviderKeyCreate(req.apiKey(), req.name());
     }
 
     public void validateProviderKeyCreate(String apiKey) {
+        validateProviderKeyCreate(apiKey, null);
+    }
+
+    public void validateProviderKeyCreate(String apiKey, String name) {
         if (apiKey == null || apiKey.trim().length() < 8 || apiKey.trim().length() > 512) {
             throw invalid("上游 API Key 长度须在 8~512 之间");
+        }
+        if (name != null && !name.isBlank() && name.trim().length() > 64) {
+            throw invalid("上游账号 Key 名称长度须 <= 64");
         }
     }
 
@@ -315,9 +323,9 @@ public class AdminRequestValidator {
             if (value == null) {
                 throw invalid("设置值不能为空: " + key);
             }
-            if ("grafana_embed_url".equals(key)) {
+            if ("grafana_embed_url".equals(key) || "grafana_quota_embed_url".equals(key)) {
                 if (!(value instanceof String url) || !isHttpUrl(url, Integer.MAX_VALUE, true)) {
-                    throw invalid("grafana_embed_url 须为空串或以 http://、https:// 开头");
+                    throw invalid(key + " 须为空串或以 http://、https:// 开头");
                 }
             } else {
                 if (!(value instanceof Number number)) {

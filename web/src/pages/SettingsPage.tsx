@@ -22,6 +22,7 @@ import { HttpCodeBadge } from '@/components/domain/HttpCodeBadge';
 interface SettingsDraft {
   service_qps_limit: number | null;
   grafana_embed_url: string;
+  grafana_quota_embed_url: string;
   default_max_exec_seconds: number | null;
   default_max_wait_seconds: number | null;
   default_user_queue_limit: number | null;
@@ -33,6 +34,7 @@ function toDraft(settings: GatewaySettings): SettingsDraft {
   return {
     service_qps_limit: settings.service_qps_limit,
     grafana_embed_url: settings.grafana_embed_url,
+    grafana_quota_embed_url: settings.grafana_quota_embed_url ?? '',
     default_max_exec_seconds: settings.default_max_exec_seconds,
     default_max_wait_seconds: settings.default_max_wait_seconds,
     default_user_queue_limit: settings.default_user_queue_limit,
@@ -155,6 +157,10 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
     if (url && !/^https?:\/\//.test(url)) {
       next.grafana_embed_url = 'Grafana URL 须以 http:// 或 https:// 开头，或留空';
     }
+    const quotaUrl = draft.grafana_quota_embed_url.trim();
+    if (quotaUrl && !/^https?:\/\//.test(quotaUrl)) {
+      next.grafana_quota_embed_url = 'Grafana 额度大盘 URL 须以 http:// 或 https:// 开头，或留空';
+    }
     if (!isPositiveInt(draft.default_max_exec_seconds)) {
       next.default_max_exec_seconds = '须为 ≥ 1 秒的整数';
     }
@@ -182,6 +188,7 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
     return (
       settings.service_qps_limit !== draft.service_qps_limit ||
       settings.grafana_embed_url !== draft.grafana_embed_url.trim() ||
+      (settings.grafana_quota_embed_url ?? '') !== draft.grafana_quota_embed_url.trim() ||
       settings.default_max_exec_seconds !== draft.default_max_exec_seconds ||
       settings.default_max_wait_seconds !== draft.default_max_wait_seconds ||
       settings.default_user_queue_limit !== draft.default_user_queue_limit ||
@@ -217,6 +224,7 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
       const patch: Partial<GatewaySettings> = {
         service_qps_limit: draft.service_qps_limit,
         grafana_embed_url: draft.grafana_embed_url.trim(),
+        grafana_quota_embed_url: draft.grafana_quota_embed_url.trim(),
         default_max_exec_seconds: draft.default_max_exec_seconds,
         default_max_wait_seconds: draft.default_max_wait_seconds,
         default_user_queue_limit: draft.default_user_queue_limit,
@@ -228,7 +236,7 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
       setDraft(toDraft(saved));
       pushToast({
         tone: 'success',
-        title: '已保存全部 7 项白名单设置',
+        title: '已保存全部 8 项白名单设置',
         detail: '已广播热更新至全部网关实例（shoebill:pubsub:config_reload）',
       });
     } catch (err) {
@@ -383,6 +391,38 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
                 ) : (
                   <p className="text-2xs text-ink-muted">
                     保存后供「限流大盘」iframe 只读嵌入；留空时大盘展示本地 PromQL 序列预览。
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="grafana_quota_embed_url" className="text-sm font-medium text-ink">
+                    账号额度监控大盘 URL
+                  </label>
+                  <code className="sb-tabular-mono rounded-xs bg-subtle px-1.5 py-0.5 text-2xs text-ink-secondary">
+                    grafana_quota_embed_url
+                  </code>
+                </div>
+                <Input
+                  id="grafana_quota_embed_url"
+                  type="url"
+                  mono
+                  placeholder="http://grafana.internal:3000/d/shoebill-account-quota?kiosk"
+                  value={draft?.grafana_quota_embed_url ?? ''}
+                  disabled={loading || !draft}
+                  invalid={Boolean(errors.grafana_quota_embed_url)}
+                  onChange={(e) => updateField('grafana_quota_embed_url', e.target.value)}
+                />
+                {errors.grafana_quota_embed_url ? (
+                  <p className="text-2xs font-medium text-danger-text">
+                    {errors.grafana_quota_embed_url}
+                  </p>
+                ) : (
+                  <p className="text-2xs text-ink-muted">
+                    保存后供「额度监控」iframe 只读嵌入（对应{' '}
+                    <code className="sb-tabular-mono text-ink">docs/grafana-shoebill-quota-dashboard.json</code>
+                    ）；留空时展示内置 MySQL 聚合大盘。
                   </p>
                 )}
               </div>

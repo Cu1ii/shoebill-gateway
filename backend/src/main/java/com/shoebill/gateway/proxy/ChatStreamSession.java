@@ -84,6 +84,8 @@ public class ChatStreamSession implements SseLineSubscriber.StreamEventSink {
 
     private volatile SseLineSubscriber subscriber;
     private volatile long execStartedAtMs;
+    private volatile Long selectedProviderKeyId;
+    private volatile String selectedProviderKeyName;
     private volatile TokenSettlementMath.ParsedUsage lastUsage;
     private volatile String finalDisposition;
     private volatile String finalRejectReason;
@@ -157,12 +159,16 @@ public class ChatStreamSession implements SseLineSubscriber.StreamEventSink {
         pr.setShutdownAbortCallback(this::abortOnShutdown);
         rateLimiterFacade.registerFormalLease(pr.lease());
 
-        HttpRequest httpRequest = upstreamRequestFactory.buildChatCompletionRequest(model, requestBody, pr.stream());
-        if (httpRequest == null) {
+        UpstreamRequestFactory.SelectedUpstreamRequest selectedUpstream =
+                upstreamRequestFactory.buildChatCompletionRequestWithKey(model, requestBody, pr.stream());
+        if (selectedUpstream == null) {
             completeBeforeStreamFailure(502, GatewayErrorCodes.UPSTREAM_ERROR, "upstream_error",
                     "No active upstream API key configured for provider.");
             return;
         }
+        this.selectedProviderKeyId = selectedUpstream.providerKeyId() > 0L ? selectedUpstream.providerKeyId() : null;
+        this.selectedProviderKeyName = selectedUpstream.providerKeyName();
+        HttpRequest httpRequest = selectedUpstream.request();
 
         long maxExecSec = model.maxExecSeconds() > 0L ? model.maxExecSeconds() : snapshot.defaultMaxExecSeconds();
         pr.setExecTimeoutFuture(scheduler.schedule(
@@ -710,6 +716,8 @@ public class ChatStreamSession implements SseLineSubscriber.StreamEventSink {
         row.setUserId(user.userId());
         row.setGroupId(user.groupId());
         row.setProviderId(model.providerId());
+        row.setProviderKeyId(selectedProviderKeyId);
+        row.setProviderKeyName(selectedProviderKeyName);
         row.setModelId(model.modelId());
         row.setModelCode(model.modelCode());
         row.setReasoningEffort(reasoningEffort);
@@ -733,6 +741,7 @@ public class ChatStreamSession implements SseLineSubscriber.StreamEventSink {
                 model.modelCode(),
                 groupModel.groupName(),
                 model.providerName(),
+                selectedProviderKeyName == null ? "none" : selectedProviderKeyName,
                 finalDisposition,
                 finalRejectReason == null ? "none" : finalRejectReason,
                 triggerCondition == null ? "none" : triggerCondition,
@@ -740,7 +749,10 @@ public class ChatStreamSession implements SseLineSubscriber.StreamEventSink {
                 queueWaitMs,
                 execMs,
                 finalIsSuccess,
-                costUsd
+                costUsd,
+                actualInput,
+                actualCachedInput,
+                actualOutput
         ));
 
         pendingRequestRegistry.markFinished(pr);

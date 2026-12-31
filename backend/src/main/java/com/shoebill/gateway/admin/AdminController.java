@@ -1,5 +1,6 @@
 package com.shoebill.gateway.admin;
 
+import com.shoebill.gateway.admin.AdminDtos.AccountQuotaDashboardResponse;
 import com.shoebill.gateway.admin.AdminDtos.ApiKeyItemDto;
 import com.shoebill.gateway.admin.AdminDtos.CreateKeyReq;
 import com.shoebill.gateway.admin.AdminDtos.CreateKeyResp;
@@ -61,6 +62,16 @@ public class AdminController {
             @RequestParam(value = "window", required = false) String window
     ) {
         return dashboardService.getLiveDashboard(modelId, groupId, window);
+    }
+
+    @GetMapping("/dashboard/account-quota")
+    public AccountQuotaDashboardResponse getAccountQuotaDashboard(
+            @RequestParam(value = "providerId", required = false) Long providerId,
+            @RequestParam(value = "providerKeyId", required = false) Long providerKeyId,
+            @RequestParam(value = "modelId", required = false) Long modelId,
+            @RequestParam(value = "window", required = false) String window
+    ) {
+        return dashboardService.getAccountQuotaDashboard(providerId, providerKeyId, modelId, window);
     }
 
     @GetMapping("/records")

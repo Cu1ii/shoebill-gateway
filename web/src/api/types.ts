@@ -207,6 +207,7 @@ export interface UpsertGroupModelItem {
 export interface ProviderKey {
   id: number;
   providerId: number;
+  name?: string;
   keyMask: string;
   status: ResourceStatus;
   createTime: string;
@@ -275,6 +276,7 @@ export interface UserItem {
 export interface GatewaySettings {
   service_qps_limit: number;
   grafana_embed_url: string;
+  grafana_quota_embed_url: string;
   default_max_exec_seconds: number;
   default_max_wait_seconds: number;
   default_user_queue_limit: number;
@@ -282,4 +284,65 @@ export interface GatewaySettings {
   starvation_protect_seconds: number;
   instanceId: string;
   adminTokenConfigured: boolean;
+}
+
+export type AccountQuotaWindow = '5h' | '1w' | '1m';
+
+export interface AccountQuotaWindowSummary {
+  costUsd: number;
+  inputTokens: number;
+  uncachedInputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  cacheHitRate: string;
+  requestCount: number;
+}
+
+export interface ProviderModelQuotaRow {
+  providerId: number;
+  providerName: string;
+  modelId: number;
+  modelCode: string;
+  upstreamModel: string;
+  inputPricePerMillion: number;
+  cachedInputPricePerMillion: number;
+  outputPricePerMillion: number;
+  w5h: AccountQuotaWindowSummary;
+  w1w: AccountQuotaWindowSummary;
+  w1m: AccountQuotaWindowSummary;
+}
+
+export interface ProviderKeyModelQuotaRow {
+  providerId: number;
+  providerName: string;
+  providerKeyId: number | null;
+  providerKeyName: string;
+  providerKeyMask: string;
+  modelId: number;
+  modelCode: string;
+  w5h: AccountQuotaWindowSummary;
+  w1w: AccountQuotaWindowSummary;
+  w1m: AccountQuotaWindowSummary;
+}
+
+export interface AccountQuotaTrendPoint {
+  label: string;
+  costUsd: number;
+  uncachedInputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  requestCount: number;
+}
+
+export interface AccountQuotaDashboardResponse {
+  updatedTime: string;
+  grafanaQuotaEmbedUrl: string;
+  activeWindow: AccountQuotaWindow;
+  summary5h: AccountQuotaWindowSummary;
+  summary1w: AccountQuotaWindowSummary;
+  summary1m: AccountQuotaWindowSummary;
+  providerModels: ProviderModelQuotaRow[];
+  providerKeyModels: ProviderKeyModelQuotaRow[];
+  trend: AccountQuotaTrendPoint[];
 }

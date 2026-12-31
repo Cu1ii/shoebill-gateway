@@ -5,6 +5,7 @@ import { StatusDot } from '@/components/ui/badge';
 
 export type NavViewId =
   | 'dashboard'
+  | 'account-quota'
   | 'records'
   | 'groups'
   | 'providers'
@@ -14,6 +15,7 @@ export type NavViewId =
 
 const PRIMARY_NAV: Array<{ id: Exclude<NavViewId, 'design-system'>; label: string }> = [
   { id: 'dashboard', label: '限流大盘' },
+  { id: 'account-quota', label: '额度监控' },
   { id: 'records', label: '使用记录' },
   { id: 'groups', label: '用户组与容量' },
   { id: 'providers', label: '供应商与模型' },

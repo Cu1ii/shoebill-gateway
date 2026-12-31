@@ -3,6 +3,7 @@ package com.shoebill.gateway.proxy;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.ModelPolicy;
+import com.shoebill.gateway.snapshot.GatewayConfigSnapshot.UpstreamKeyCredential;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.util.LinkedHashMap;
@@ -24,18 +25,34 @@ public class UpstreamRequestFactory {
         this.objectMapper = objectMapper;
     }
 
+    public record SelectedUpstreamRequest(
+            HttpRequest request,
+            long providerKeyId,
+            String providerKeyName
+    ) {}
+
     public HttpRequest buildChatCompletionRequest(
             ModelPolicy model,
             Map<String, Object> originalBody,
             boolean stream
     ) {
-        List<String> keys = model.activeUpstreamKeys();
-        if (keys == null || keys.isEmpty()) {
+        SelectedUpstreamRequest selected = buildChatCompletionRequestWithKey(model, originalBody, stream);
+        return selected == null ? null : selected.request();
+    }
+
+    public SelectedUpstreamRequest buildChatCompletionRequestWithKey(
+            ModelPolicy model,
+            Map<String, Object> originalBody,
+            boolean stream
+    ) {
+        List<UpstreamKeyCredential> creds = model.activeUpstreamKeyCredentials();
+        if (creds == null || creds.isEmpty()) {
             return null;
         }
         AtomicInteger cursor = keyCursors.computeIfAbsent(model.providerId(), id -> new AtomicInteger(0));
-        int idx = Math.floorMod(cursor.getAndIncrement(), keys.size());
-        String selectedKey = keys.get(idx);
+        int idx = Math.floorMod(cursor.getAndIncrement(), creds.size());
+        UpstreamKeyCredential selectedCred = creds.get(idx);
+        String selectedKey = selectedCred.apiKey();
 
         Map<String, Object> rewritten = new LinkedHashMap<>(originalBody);
         rewritten.put("model", model.upstreamModel());
@@ -67,13 +84,17 @@ public class UpstreamRequestFactory {
         String targetUri = baseUrl + "/chat/completions";
 
         // Deliberately do NOT set HttpRequest.timeout(...) so slow-thinking streams are governed by max_exec_seconds.
-        return HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(targetUri))
                 .header("Authorization", "Bearer " + selectedKey)
                 .header("Content-Type", "application/json")
                 .header("Accept", stream ? "text/event-stream" : "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
                 .build();
+        String keyName = (selectedCred.name() == null || selectedCred.name().isBlank())
+                ? "key-" + selectedCred.keyId()
+                : selectedCred.name();
+        return new SelectedUpstreamRequest(request, selectedCred.keyId(), keyName);
     }
 
     public Map<String, Object> convertBody(Object raw) {

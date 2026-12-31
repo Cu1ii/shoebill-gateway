@@ -9,6 +9,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { ToastProvider, useToast } from '@/components/ui/toast';
 import { AdminTokenModal } from '@/components/layout/AdminTokenModal';
 import { TopNavShell, type NavViewId } from '@/components/layout/TopNavShell';
+import { AccountQuotaPage } from '@/pages/AccountQuotaPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { DesignSystemPage } from '@/pages/DesignSystemPage';
 import { GroupsPage } from '@/pages/GroupsPage';
@@ -24,6 +25,7 @@ function parseHash(): { view: NavViewId; userId?: number; modelId?: number } {
   const [pathPart, queryPart] = raw.split('?');
   const validViews: NavViewId[] = [
     'dashboard',
+    'account-quota',
     'records',
     'groups',
     'providers',
@@ -113,6 +115,14 @@ function AppShell() {
         {route.view === 'dashboard' && (
           <DashboardPage
             key={`dashboard-${authVersion}`}
+            theme={theme}
+            onNavigateRecords={(f) => navigate('records', f)}
+            onNavigateSettings={() => navigate('settings')}
+          />
+        )}
+        {route.view === 'account-quota' && (
+          <AccountQuotaPage
+            key={`account-quota-${authVersion}`}
             theme={theme}
             onNavigateRecords={(f) => navigate('records', f)}
             onNavigateSettings={() => navigate('settings')}
