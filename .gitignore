@@ -85,3 +85,8 @@ local-corpus/
 **/local-corpus/
 codex_replies*.jsonl
 
+# Playwright E2E test outputs
+playwright-report/
+test-results/
+**/playwright-report/
+**/test-results/

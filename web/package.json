@@ -10,7 +10,9 @@
     "build:live": "VITE_USE_MOCK=false tsc -b && VITE_USE_MOCK=false vite build",
     "build:mock": "VITE_USE_MOCK=true tsc -b && VITE_USE_MOCK=true vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "playwright test --project=mock",
+    "test:e2e:live": "playwright test --project=live"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.6",
@@ -26,6 +28,7 @@
     "tailwind-merge": "^3.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",

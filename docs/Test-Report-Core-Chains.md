@@ -1,8 +1,8 @@
 # Shoebill Gateway 核心链路自动化测试报告
 
 > **测试分支**：`test/core-chain-verification`（基于 `master` 提交 `a9703fc`；其中 `GET /v1/models` 鉴权修复亦同步提供独立分支 `fix/models-disabled-user-auth`）
-> **测试日期**：2026-12-30
-> **测试结论**：**通过（L0–L4 全量 74/74 后端自动化用例全绿 + 10,773 条真实脱敏 Codex 语料全量压测 11,599 笔请求零串台/零误差四方对账 + 前端 TypeScript 类型检查通过）**；测试过程中共发现并修复 **5 个 P0/安全级生产缺陷**，另整理 **5 项建议对齐的口径/行为注意点**供合入前复核。
+> **测试日期**：2026-12-31
+> **测试结论**：**通过（后端 L0–L4 全量 74/74 自动化用例全绿 + 10,773 条真实脱敏 Codex 语料全量压测 11,599 笔请求零串台/零误差四方对账 + 前端 TypeScript 类型检查 + L5 Playwright 无头 Chromium UI E2E 11/11 全绿）**；测试过程中共发现并修复 **6 个 P0 / 安全 / 前端阻塞级缺陷**（含 5 个后端缺陷 + 1 个真实浏览器渲染才暴露的弹窗下拉框 `z-index` 遮挡缺陷），另整理 **5 项建议对齐的口径/行为注意点**供合入前复核。
 
 ---
 
@@ -18,7 +18,7 @@
 | RocketMQ | `apache/rocketmq:5.5.0`（NameSrv + Broker + Proxy gRPC `127.0.0.1:8081`） | Docker 容器（运行中） |
 | E2E / L4 压测拓扑 | 核心链路双实例 `gw-e2e-1:18080` / `gw-e2e-2:18082`；双类 API Key 仿真双实例 `gw-key-1:18090` / `gw-key-2:18092`；L4 万级语料压测双实例 `gw-load-1:18100` / `gw-load-2:18102` + 可编程伪回答上游 | 测试套件自动拉起与清理 |
 | 真实语料库（本地不入库） | 脱敏 Codex 历史回答 `local-corpus/codex_replies.jsonl`（**10,773 条**，7.5 MB，约 500 万字符；含 7,789 条中文、661 条代码块、93 条 Emoji、24 条含 `data:`/`[DONE]`） | 通过 `-Dshoebill.sim.corpus` 注入 |
-| 前端工具链 | Node.js 22 / TypeScript 5.7（`web/`） | `npm run typecheck` |
+| 前端 & 浏览器 E2E | Node.js 22 / TypeScript 5.7 / Vite 6 / Playwright `1.66.1` + 无头 Chromium (`Google Chrome 158`) | Mock（`:5174`）+ 真实全栈（`:5175 → :18120`） |
 
 ### 1.2 执行结果汇总
 
@@ -29,9 +29,11 @@
 | L1 大规模真实语料压测（200 用户 Key + 50 上游 Key） | `mvn test -Dtest=ApiKeyDualMockSimulationTest -Dshoebill.sim.corpus=... -Dshoebill.sim.keyCount=200 -Dshoebill.sim.providerKeyCount=50` | 4 | **4** | **0** | **0** | 22.9s | **PASS** |
 | L3 双实例大规模真实语料仿真（60 用户 Key + 20 上游 Key） | `mvn test -Dtest=ApiKeyDualPassSimulationE2EIntegrationTest -Dshoebill.it.enabled=true -Dshoebill.sim.corpus=... -Dshoebill.sim.keyCount=60 -Dshoebill.sim.providerKeyCount=20` | 5 | **5** | **0** | **0** | 82.9s | **PASS** |
 | L4 万级全量语料压测 + 对抗样本 + PRD #7 四方对账（11,599 真实请求） | `mvn test -Dtest=RealCorpusFullScaleLoadE2EIntegrationTest -Dshoebill.it.enabled=true -Dshoebill.sim.corpus=...` | 3 | **3** | **0** | **0** | 2m 52s | **PASS** |
-| 前端静态类型检查 | `cd web && npm run typecheck` | - | - | 0 | - | ~4s | **PASS** |
+| 前端静态类型检查 & 生产构建 | `cd web && npm run typecheck && npm run build:live` | - | - | 0 | - | ~5s | **PASS** |
+| L5 前端 UI E2E（Mock 零后端，无头 Chromium） | `cd web && npm run test:e2e` | 7 | **7** | **0** | **0** | 28.0s | **PASS** |
+| L5 前端 + 真实网关全栈 UI E2E（无头 Chromium） | `./scripts/run_playwright_live.sh` | 4 | **4** | **0** | **0** | 19.6s | **PASS** |
 
-> **说明**：L2/L3 真中间件测试通过 `-Dshoebill.it.enabled=true` 启用，L4 万级外部语料压测需同时传入 `-Dshoebill.sim.corpus=<语料路径>`；默认 `mvn test` 保持 100% 零外部依赖秒跑，所有测试数据均在 `@AfterEach` / `@AfterAll` 自动清理。
+> **说明**：L2/L3 真中间件测试通过 `-Dshoebill.it.enabled=true` 启用，L4 万级外部语料压测需同时传入 `-Dshoebill.sim.corpus=<语料路径>`；默认 `mvn test` 与 `cd web && npm run test:e2e` 均保持 100% 零外部依赖秒跑，所有全栈测试数据与进程均自动清理。
 
 ---
 
@@ -98,6 +100,13 @@ flowchart TB
 | **L3** | [`ApiKeyDualPassSimulationE2EIntegrationTest`](../backend/src/test/java/com/shoebill/integration/ApiKeyDualPassSimulationE2EIntegrationTest.java) | 5 | **PASS** | 73.02s（60Key 实测 82.9s） | **双类 API Key 真实生产仿真 E2E（`gw-key-1:18090` + `gw-key-2:18092`）**：支持 `-Dshoebill.sim.corpus` 注入真实语料，实测 **60 把真实用户 Key + 20 把上游 Provider Key** 跨双实例流式/非流式零串台、停用/删除 Key 跨机 `RTopic` 热生效、同用户双 Key 共享排队与额度且明细隔离、用户换组/禁用权限联动 |
 | **L4** | [`RealCorpusFullScaleLoadE2EIntegrationTest`](../backend/src/test/java/com/shoebill/integration/RealCorpusFullScaleLoadE2EIntegrationTest.java) | 3 | **PASS** | 172.3s | **万级真实语料极限压测与四方对账（`gw-load-1:18100` + `gw-load-2:18102`）**：① 全部 163 条对抗样本（24 条含 `data:`/`[DONE]` + 93 条 Emoji + Top 50 最长代码块）双模式 326 笔零偏差；② **100% 全部 10,773 条真实回答**（515 万字符）双实例全量并发扫库零串台、零丢库；③ PRD #7 500 混合多租户排队/429 降容/三档计费四方精确对账（`$0.000000` 偏差）+ 零 Redis 租约泄漏 |
 
+### 3.3 本次新增 L5 前端 Playwright + 无头 Chromium UI E2E 测试（2 个套件 / 11 个用例）
+
+| 模式 | 测试文件 | 用例数 | 结果 | 耗时 | 覆盖链路与场景 |
+| --- | --- | --- | --- | --- | --- |
+| **Mock 零后端** | [`admin-mock.spec.ts`](../web/e2e/admin-mock.spec.ts) | 7 | **PASS** | 27.7s | M1–M7 覆盖控制台全部 7 个视图（限流大盘 / 使用记录 / 用户组与容量 / 供应商与模型 / 用户 Key 额度 / 系统设置 / 设计规范）：深浅主题持久化、`AdminTokenModal` 存取与清除、大盘时间窗与下钻记录、默认组禁删与容量超配 >100%（`#400002`）红警阻断、上游 Key `****xxxx` 掩码（DOM 零明文）与 `400005` 删除保护、网关 `sb-sk-*` 一次性明文 SecretBox 弹窗与启停/删除、记录多维筛选/详情抽屉隐私声明、系统设置范围校验（`#400001`）与热更新保存；全程断言 **0 控制台错误、0 未捕获异常、0 非预期 HTTP 4xx/5xx** |
+| **真实全栈联调** | [`admin-live.spec.ts`](../web/e2e/admin-live.spec.ts)（经 [`run_playwright_live.sh`](../scripts/run_playwright_live.sh) 拉起） | 4 | **PASS** | 19.6s | L1–L4 驱动真实无头 Chromium ↔ Vite ↔ 真实 `ShoebillApplication`（`:18120`）↔ MySQL 8 / Redis 7 / RocketMQ 5.5 + 嵌入式 Mock OpenAI 上游：① 未配置 Token 触发真实 `401/#100002` 自动弹出 `AdminTokenModal` 并鉴权恢复；② 纯浏览器 UI 全链路创建供应商 + 上游 Key + 模型 + 组 + 100% 容量 + 用户 + 签发真实 `sb-sk-*` Key；③ 用浏览器签发的 Key 发起真实 `/v1/models` 及非流式/SSE `/v1/chat/completions`（透传真实语料回答，上游零 `sb-sk-*` 泄漏），随后在浏览器「使用记录」与「限流大盘」核验 MySQL 真实落库金额（`$0.006000`）与零正文泄漏；④ 在浏览器停用/恢复/删除 Key 及停用/恢复用户（缺陷 #4 浏览器端闭环），即时校验真实网关返回 `401/#100001` 与 `200` |
+
 ---
 
 ## 四、PRD 6A 12 条验收标准实测对照 & L4 万级语料压测数据
@@ -112,11 +121,11 @@ flowchart TB
 | 4 | 额度不足 `403/100005`（含剩余金额与重置时间）与未挂载 `403/100004` 区分 | **L1 + L3 PASS** | `$0.000001` 额度消耗后返回 `403/100005`（含 `remaining_quota_usd`/`reset_time`、无 `type`），未挂载模型返回 `403/100004` |
 | 5 | 上游 429 零重试；`×0.8` 降容（下限 `0.5`）与 60s 恢复；独立指标统计 | **L1 + L2 + L3 + L4 PASS** | L3 实测 2 次 429 降容至 `0.64`；L4 压测 26 次上游 429 实测 `retries=0`、降容收敛至下限 `0.500000`，Prometheus `shoebill_upstream_429_total == 26` |
 | 6 | 排队取消、执行取消、零输出取消正确释放/修正 TPM/写唯一记录 | **L1 + L2 PASS** | 验证 `cancel_ticket`、`ALREADY_GRANTED` 竞态回滚、并发终态竞争单记录保证、零输出计费 `0.000000` |
-| 7 | 大盘与 Prometheus 指标可用（含混合压测 ±5% 对账） | **L1 + L3 + L4 PASS** | L4 实测 500 混合压测：**Client / 上游 / MySQL `usage_records` / MySQL `users.quota_used` / Prometheus / 大盘**四方对账 **0.00% 误差**（金额精确到 `$1.456227` 完全一致） |
+| 7 | 大盘与 Prometheus 指标可用（含混合压测 ±5% 对账） | **L1 + L3 + L4 + L5 PASS** | L4 实测 500 混合压测：**Client / 上游 / MySQL `usage_records` / MySQL `users.quota_used` / Prometheus / 大盘**四方对账 **0.00% 误差**（金额精确到 `$1.456227` 完全一致）；L5 无头浏览器验证大盘与记录实时展示 |
 | 8 | 个人并发排队不阻塞同组其他用户 | **L2 + L3 + L4 PASS** | 同组用户 A2 在 A1 排队期间零阻塞直连放行 |
 | 9 | 公共排队防插队 + 策略 A 饥饿保护 + 单次超组 TPM `429/200002` | **L1 + L2 + L3 PASS** | 真 Redis 7 验证 `pub_waiters`、策略 A `reserve` 锁与 `SUSPEND_RESERVED`；L3 实测 45,000 > 组 TPM 42,000 直接 `429/200002` |
 | 10 | 超单用户排队上限返回 `429/200003` | **L1 + L3 PASS** | `userConcurrencyLimit=1, userQueueLimit=2` 并发 5 个慢请求，2+ 个立即返回 `429/200003` |
-| 11 | 组百分比硬隔离总和 ≤ 100% + 并发修改 RLock 保护 | **L1 + L2 + L3 PASS** | 120% 返回 `400/400002`；10 线程并发跨双实例修改仅返回 `200` 或 `409/400006`，最终总和 ≤ 100% |
+| 11 | 组百分比硬隔离总和 ≤ 100% + 并发修改 RLock 保护 | **L1 + L2 + L3 + L5 PASS** | 120% 返回 `400/400002`；10 线程并发跨双实例修改仅返回 `200` 或 `409/400006`，最终总和 ≤ 100%；L5 浏览器验证前端超配红警与保存禁用 |
 | 12 | 不可取消上游超时后进入 Detach 续读至自然结束或硬上限强掐 | **L1 + L3 PASS** | L3 实测第 1s 返回 `504/300003` 后 Redis 并发租约保持不减；自然结束记 `upstream_stopped=false` 并全额计费；硬上限 1s 强掐记 `upstream_stopped=true` 并立即释放租约 |
 
 ### 4.2 L4 万级真实语料压测实测数据（10,773 条脱敏 Codex 回答）
@@ -129,7 +138,7 @@ flowchart TB
 
 ---
 
-## 五、本次测试发现并已修复的 5 个 P0 / 安全缺陷
+## 五、本次测试发现并已修复的 6 个 P0 / 安全 / 前端阻塞缺陷
 
 > 修复代码均拆分为独立小提交（其中缺陷 4 另提供纯修复分支 `fix/models-disabled-user-auth`），方便同学单独审阅或 cherry-pick 到 `master`。
 
@@ -177,6 +186,15 @@ flowchart TB
   1. 在 `PendingRequest` 中引入 `callbackLock` 会合机制（`startUpstreamRequested` / `startUpstreamExecuted` / `queuedCancelRequested` / `queuedTimeoutRequested` / `queueTimersCancelled`）：即使放行或超时回调先于注册到达，也会在 `setStartUpstreamCallback` / `setQueueTerminationCallbacks` 注册瞬间原子补执行且严格只执行一次；同时任何在 `cancelQueueTimers` 或状态离开 `QUEUED` 后才注册的排队定时器会被立刻取消。
   2. 在 `ChatAdmissionService.startQueuedLifecycleTimers` 入口增加 `pr.currentState() != QUEUED` 早退保护，并补充 L1 必现回归测试 `grantArrivingBeforeEnqueuedCallbackRegistrationStillStartsUpstreamAndReleasesLease`。修复后 10,773 条全量扫库 0 挂起、双实例优雅停机 4~5ms 瞬间完成。
 
+### 缺陷 6（前端阻塞交互）：弹窗 / 抽屉内的 `<Select>` 下拉框层级低于遮罩层，真实浏览器中完全被遮挡无法点击
+
+- **发现阶段**：L5 Playwright 无头 Chromium UI E2E（`admin-mock.spec.ts` M4 / M5，真实浏览器指针点击事件被遮罩拦截）
+- **根因定位**（[`select.tsx`](../web/src/components/ui/select.tsx)、[`dialog.tsx`](../web/src/components/ui/dialog.tsx)、[`tokens.css`](../ui/tokens.css)）：
+  `ui/tokens.css` 定义 `--sb-z-dropdown: 40`、`--sb-z-modal: 60`、`--sb-z-toast: 80`。Radix `<SelectPrimitive.Portal>` 将下拉层挂在 `<body>` 根部并使用 `z-[var(--sb-z-dropdown)]`（`40`），低于 `<DialogPrimitive.Overlay>` 的 `z-[var(--sb-z-modal)]`（`60`）。因此在真实浏览器中打开任意弹窗/抽屉后，所有内嵌下拉选择器——包括新建/编辑模型抽屉的「所属供应商」、新建/编辑用户弹窗的「所属用户组 / 账号状态 / 额度周期」、编辑供应商弹窗的「供应商状态」——展开后均被弹窗半透明遮罩层完全盖住并拦截鼠标点击，无法完成表单选择。此外，[`index.html`](../web/index.html) 缺失图标声明，导致首次加载稳定产生 1 条 `/favicon.ico 404` 控制台报错。
+- **修复方案**：
+  1. 将 [`select.tsx`](../web/src/components/ui/select.tsx) 的 `SelectPrimitive.Content` 层级调整为 `z-[70]`（严格位于 `--sb-z-modal: 60` 之上、`--sb-z-toast: 80` 之下，与 `tooltip.tsx` 处理策略一致）。
+  2. 在 [`index.html`](../web/index.html) 补齐内联 Shoebill SVG Favicon，并重新执行 `npm run build:live` 更新 `backend/src/main/resources/static/` 生产静态包。修复后 Mock（7/7）与真实全栈（4/4）无头浏览器套件全部零报错通过。
+
 ---
 
 ## 六、代码审阅发现的 5 项待确认事项（未改动业务语义）
@@ -196,7 +214,7 @@ flowchart TB
 ### 快速复现命令
 
 ```bash
-# 1. 无外部中间件快速回归（L0 + L1，CI 推荐，57/57 通过）
+# 1. 无外部中间件快速回归（后端 L0 + L1，CI 推荐，57/57 通过）
 cd backend && mvn test
 
 # 2. 对接本地 Docker MySQL 8 / Redis 7 / RocketMQ 5.5 全量回归（L0–L3，71/71 通过）
@@ -207,11 +225,14 @@ python3 scripts/extract_codex_corpus.py --limit 0
 cd backend && mvn test -Dtest=RealCorpusFullScaleLoadE2EIntegrationTest \
   -Dshoebill.it.enabled=true -Dshoebill.sim.corpus="../local-corpus/codex_replies.jsonl"
 
-# 4. 前端类型检查
-cd web && npm run typecheck
+# 4. 前端类型检查 + 零后端 Playwright 无头 Chromium UI E2E（Mock 模式，7/7 通过）
+cd web && npm run typecheck && npm run test:e2e
+
+# 5. 前端 + 真实网关全栈 Playwright 无头 Chromium UI E2E（自动拉起网关/Vite 并在结束时自动清理，4/4 通过）
+./scripts/run_playwright_live.sh
 ```
 
-### 后续可继续补充的 L4 专项验证
+### 后续可继续补充的专项验证
 
 - **真实网络故障注入（Chaos Fail-Closed）**：在运行态网关上暂停 Redis / MySQL / RocketMQ 容器或用 Toxiproxy 注入 > 500ms 延迟，实测全部请求在 600ms 内收敛为标准 `503/500001`。
 - **优雅停机期 `LiteSubscriptionManager` 日志收敛**：在停机阶段 `evictIdleChannels` 定时线程偶发在 RocketMQ Client `STOPPING` 后尝试 `unsubscribeLite` 打印 `WARN` 堆栈，建议在 `shutdown()` 时先停调度器再关 Consumer。
