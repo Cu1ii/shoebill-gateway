@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.supplier.internal.mapper.ProviderKeyMapper">
+
+    <resultMap id="ProviderKeyResultMap" type="com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="account_code" property="accountCode" jdbcType="VARCHAR"/>
+        <result column="provider_id" property="providerId" jdbcType="BIGINT"/>
+        <result column="name" property="name" jdbcType="VARCHAR"/>
+        <result column="auth_type" property="authType" jdbcType="VARCHAR"/>
+        <result column="api_key" property="apiKey" jdbcType="VARCHAR"/>
+        <result column="credential_expires_time" property="credentialExpiresTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="balance_scope_code" property="balanceScopeCode" jdbcType="VARCHAR"/>
+        <result column="priority" property="priority" jdbcType="INTEGER"/>
+        <result column="weight" property="weight" jdbcType="INTEGER"/>
+        <result column="max_concurrency" property="maxConcurrency" jdbcType="BIGINT"/>
+        <result column="health_status" property="healthStatus" jdbcType="VARCHAR"/>
+        <result column="cooldown_until_time" property="cooldownUntilTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="consecutive_failures" property="consecutiveFailures" jdbcType="INTEGER"/>
+        <result column="local_spent_usd" property="localSpentUsd" jdbcType="DECIMAL"/>
+        <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAll" resultMap="ProviderKeyResultMap">
+        SELECT id, account_code, provider_id, name, auth_type, api_key, credential_expires_time, balance_scope_code,
+               priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
+               local_spent_usd, status, create_time, update_time
+        FROM provider_keys
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectById" resultMap="ProviderKeyResultMap">
+        SELECT id, account_code, provider_id, name, auth_type, api_key, credential_expires_time, balance_scope_code,
+               priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
+               local_spent_usd, status, create_time, update_time
+        FROM provider_keys
+        WHERE id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectByProviderId" resultMap="ProviderKeyResultMap">
+        SELECT id, account_code, provider_id, name, auth_type, api_key, credential_expires_time, balance_scope_code,
+               priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
+               local_spent_usd, status, create_time, update_time
+        FROM provider_keys
+        WHERE provider_id = #{providerId,jdbcType=BIGINT}
+        ORDER BY priority ASC, id ASC
+    </select>
+
+    <select id="selectByAccountCode" resultMap="ProviderKeyResultMap">
+        SELECT id, account_code, provider_id, name, auth_type, api_key, credential_expires_time, balance_scope_code,
+               priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
+               local_spent_usd, status, create_time, update_time
+        FROM provider_keys
+        WHERE account_code = #{accountCode,jdbcType=VARCHAR}
+    </select>
+
+    <insert id="insert" parameterType="com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO provider_keys (account_code, provider_id, name, auth_type, api_key, credential_expires_time,
+                                   balance_scope_code, priority, weight, max_concurrency, health_status,
+                                   cooldown_until_time, consecutive_failures, local_spent_usd, status,
+                                   create_time, update_time)
+        VALUES (#{accountCode,jdbcType=VARCHAR}, #{providerId,jdbcType=BIGINT}, #{name,jdbcType=VARCHAR},
+                #{authType,jdbcType=VARCHAR}, #{apiKey,jdbcType=VARCHAR},
+                #{credentialExpiresTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+                #{balanceScopeCode,jdbcType=VARCHAR}, #{priority,jdbcType=INTEGER}, #{weight,jdbcType=INTEGER},
+                #{maxConcurrency,jdbcType=BIGINT}, #{healthStatus,jdbcType=VARCHAR},
+                #{cooldownUntilTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+                #{consecutiveFailures,jdbcType=INTEGER}, #{localSpentUsd,jdbcType=DECIMAL}, #{status,jdbcType=VARCHAR},
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="updateById" parameterType="com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow">
+        UPDATE provider_keys
+        SET account_code = #{accountCode,jdbcType=VARCHAR},
+            provider_id = #{providerId,jdbcType=BIGINT},
+            name = #{name,jdbcType=VARCHAR},
+            auth_type = #{authType,jdbcType=VARCHAR},
+            api_key = #{apiKey,jdbcType=VARCHAR},
+            credential_expires_time = #{credentialExpiresTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+            balance_scope_code = #{balanceScopeCode,jdbcType=VARCHAR},
+            priority = #{priority,jdbcType=INTEGER},
+            weight = #{weight,jdbcType=INTEGER},
+            max_concurrency = #{maxConcurrency,jdbcType=BIGINT},
+            health_status = #{healthStatus,jdbcType=VARCHAR},
+            cooldown_until_time = #{cooldownUntilTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+            consecutive_failures = #{consecutiveFailures,jdbcType=INTEGER},
+            local_spent_usd = #{localSpentUsd,jdbcType=DECIMAL},
+            status = #{status,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <update id="updateHealthState">
+        UPDATE provider_keys
+        SET health_status = #{healthStatus,jdbcType=VARCHAR},
+            cooldown_until_time = #{cooldownUntilTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+            consecutive_failures = #{consecutiveFailures,jdbcType=INTEGER},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <update id="addLocalSpentUsd">
+        UPDATE provider_keys
+        SET local_spent_usd = COALESCE(local_spent_usd, 0) + #{deltaUsd,jdbcType=DECIMAL},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM provider_keys
+        WHERE id = #{id,jdbcType=BIGINT}
+    </delete>
+
+    <delete id="deleteByProviderId">
+        DELETE FROM provider_keys
+        WHERE provider_id = #{providerId,jdbcType=BIGINT}
+    </delete>
+</mapper>

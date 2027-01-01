@@ -51,7 +51,7 @@ public class VerifyLiteTopicRunner {
     private static final String VERIFY_LITE_TOPIC = System.getProperty("verify.liteTopic", "topic_ratelimit_verify");
     private static final String VERIFY_LITE_CG = System.getProperty("verify.liteCg", "cg_verify_ratelimit_verify_enqueue");
     private static final String QUOTA_TOPIC = System.getProperty("verify.quotaTopic", "topic_user_quota");
-    private static final String QUOTA_CG = System.getProperty("verify.quotaCg", "cg_gateway_user_quota_sync");
+    private static final String QUOTA_CG = System.getProperty("verify.quotaCg", "cg_consumption_user_quota_sync");
     private static final String ENDPOINTS = System.getProperty("rocketmq.endpoints", "127.0.0.1:8081");
     private static final String REDIS_ADDR = System.getProperty("redis.address", "redis://127.0.0.1:6379");
 

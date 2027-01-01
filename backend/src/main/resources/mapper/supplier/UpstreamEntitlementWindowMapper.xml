@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.supplier.internal.mapper.UpstreamEntitlementWindowMapper">
+
+    <resultMap id="UpstreamEntitlementWindowResultMap" type="com.shoebill.supplier.internal.mapper.entity.UpstreamEntitlementWindowRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="balance_scope_code" property="balanceScopeCode" jdbcType="VARCHAR"/>
+        <result column="account_id" property="accountId" jdbcType="BIGINT"/>
+        <result column="resource_code" property="resourceCode" jdbcType="VARCHAR"/>
+        <result column="window_code" property="windowCode" jdbcType="VARCHAR"/>
+        <result column="unit" property="unit" jdbcType="VARCHAR"/>
+        <result column="used_value" property="usedValue" jdbcType="DECIMAL"/>
+        <result column="limit_value" property="limitValue" jdbcType="DECIMAL"/>
+        <result column="used_percent" property="usedPercent" jdbcType="DECIMAL"/>
+        <result column="reset_time" property="resetTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="observed_time" property="observedTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="source_type" property="sourceType" jdbcType="VARCHAR"/>
+        <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectByAccountId" resultMap="UpstreamEntitlementWindowResultMap">
+        SELECT id, balance_scope_code, account_id, resource_code, window_code, unit, used_value, limit_value,
+               used_percent, reset_time, observed_time, source_type, status, create_time, update_time
+        FROM upstream_entitlement_windows
+        WHERE account_id = #{accountId,jdbcType=BIGINT}
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectByScopeCode" resultMap="UpstreamEntitlementWindowResultMap">
+        SELECT id, balance_scope_code, account_id, resource_code, window_code, unit, used_value, limit_value,
+               used_percent, reset_time, observed_time, source_type, status, create_time, update_time
+        FROM upstream_entitlement_windows
+        WHERE balance_scope_code = #{balanceScopeCode,jdbcType=VARCHAR}
+        ORDER BY id ASC
+    </select>
+
+    <insert id="upsert" parameterType="com.shoebill.supplier.internal.mapper.entity.UpstreamEntitlementWindowRow">
+        INSERT INTO upstream_entitlement_windows
+            (balance_scope_code, account_id, resource_code, window_code, unit, used_value, limit_value,
+             used_percent, reset_time, observed_time, source_type, status, create_time, update_time)
+        VALUES (#{balanceScopeCode,jdbcType=VARCHAR}, #{accountId,jdbcType=BIGINT}, #{resourceCode,jdbcType=VARCHAR},
+                #{windowCode,jdbcType=VARCHAR}, #{unit,jdbcType=VARCHAR}, #{usedValue,jdbcType=DECIMAL},
+                #{limitValue,jdbcType=DECIMAL}, #{usedPercent,jdbcType=DECIMAL},
+                #{resetTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+                #{observedTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+                #{sourceType,jdbcType=VARCHAR}, #{status,jdbcType=VARCHAR}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ON DUPLICATE KEY UPDATE
+            account_id = VALUES(account_id),
+            unit = VALUES(unit),
+            used_value = VALUES(used_value),
+            limit_value = VALUES(limit_value),
+            used_percent = VALUES(used_percent),
+            reset_time = VALUES(reset_time),
+            observed_time = VALUES(observed_time),
+            source_type = VALUES(source_type),
+            status = VALUES(status),
+            update_time = CURRENT_TIMESTAMP
+    </insert>
+</mapper>

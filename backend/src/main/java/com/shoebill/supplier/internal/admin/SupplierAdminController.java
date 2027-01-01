@@ -1,0 +1,131 @@
+package com.shoebill.supplier.internal.admin;
+
+import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceAdjustReq;
+import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceLedgerDto;
+import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceViewDto;
+import com.shoebill.supplier.internal.admin.SupplierDtos.EntitlementUpsertReq;
+import com.shoebill.supplier.internal.admin.SupplierDtos.EntitlementWindowDto;
+import com.shoebill.supplier.internal.admin.SupplierDtos.ModelConfigDto;
+import com.shoebill.supplier.internal.admin.SupplierDtos.ModelUpsertReq;
+import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderCreateReq;
+import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderDto;
+import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderKeyCreateReq;
+import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderKeyDto;
+import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderUpdateReq;
+import com.shoebill.supplier.internal.admin.SupplierDtos.StatusUpdateReq;
+import java.util.List;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/admin/api")
+public class SupplierAdminController {
+
+    private final SupplierAdminService supplierAdminService;
+
+    public SupplierAdminController(SupplierAdminService supplierAdminService) {
+        this.supplierAdminService = supplierAdminService;
+    }
+
+    @GetMapping("/providers")
+    public List<ProviderDto> getProviders() {
+        return supplierAdminService.listProviders();
+    }
+
+    @PostMapping("/providers")
+    public ProviderDto createProvider(@RequestBody ProviderCreateReq req) {
+        return supplierAdminService.createProvider(req);
+    }
+
+    @PutMapping("/providers/{id}")
+    public ProviderDto updateProvider(@PathVariable("id") long id, @RequestBody ProviderUpdateReq req) {
+        return supplierAdminService.updateProvider(id, req);
+    }
+
+    @DeleteMapping("/providers/{id}")
+    public ResponseEntity<Void> deleteProvider(@PathVariable("id") long id) {
+        supplierAdminService.deleteProvider(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/providers/{providerId}/keys")
+    public ProviderKeyDto addProviderKey(
+            @PathVariable("providerId") long providerId,
+            @RequestBody ProviderKeyCreateReq req
+    ) {
+        return supplierAdminService.addProviderKey(providerId, req);
+    }
+
+    @PutMapping("/provider-keys/{keyId}")
+    public ProviderKeyDto updateProviderKeyStatus(
+            @PathVariable("keyId") long keyId,
+            @RequestBody StatusUpdateReq req
+    ) {
+        return supplierAdminService.updateProviderKeyStatus(keyId, req);
+    }
+
+    @DeleteMapping("/provider-keys/{keyId}")
+    public ResponseEntity<Void> deleteProviderKey(@PathVariable("keyId") long keyId) {
+        supplierAdminService.deleteProviderKey(keyId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/models")
+    public List<ModelConfigDto> getModels() {
+        return supplierAdminService.listModels();
+    }
+
+    @PostMapping("/models")
+    public ModelConfigDto createModel(@RequestBody ModelUpsertReq req) {
+        return supplierAdminService.createModel(req);
+    }
+
+    @PutMapping("/models/{id}")
+    public ModelConfigDto updateModel(@PathVariable("id") long id, @RequestBody ModelUpsertReq req) {
+        return supplierAdminService.updateModel(id, req);
+    }
+
+    @GetMapping("/suppliers/{id}/balance")
+    public BalanceViewDto getBalance(@PathVariable("id") long id) {
+        return supplierAdminService.getBalance(id);
+    }
+
+    @PostMapping("/suppliers/{id}/balance")
+    public BalanceViewDto adjustBalance(@PathVariable("id") long id, @RequestBody BalanceAdjustReq req) {
+        return supplierAdminService.adjustBalance(id, req);
+    }
+
+    @GetMapping("/suppliers/{id}/ledger")
+    public List<BalanceLedgerDto> listLedger(
+            @PathVariable("id") long id,
+            @RequestParam(value = "limit", defaultValue = "50") int limit
+    ) {
+        return supplierAdminService.listLedger(id, limit);
+    }
+
+    @PutMapping("/accounts/{id}/status")
+    public ProviderKeyDto updateAccountStatus(@PathVariable("id") long id, @RequestBody StatusUpdateReq req) {
+        return supplierAdminService.updateProviderKeyStatus(id, req);
+    }
+
+    @GetMapping("/accounts/{id}/entitlements")
+    public List<EntitlementWindowDto> listEntitlements(@PathVariable("id") long id) {
+        return supplierAdminService.listEntitlements(id);
+    }
+
+    @PutMapping("/accounts/{id}/entitlements")
+    public List<EntitlementWindowDto> upsertEntitlement(
+            @PathVariable("id") long id,
+            @RequestBody EntitlementUpsertReq req
+    ) {
+        return supplierAdminService.upsertEntitlement(id, req);
+    }
+}

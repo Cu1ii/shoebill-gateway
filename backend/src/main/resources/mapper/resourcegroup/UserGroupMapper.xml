@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.resourcegroup.internal.mapper.UserGroupMapper">
+
+    <resultMap id="UserGroupResultMap" type="com.shoebill.resourcegroup.internal.mapper.entity.UserGroupRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="group_code" property="groupCode" jdbcType="VARCHAR"/>
+        <result column="name" property="name" jdbcType="VARCHAR"/>
+        <result column="is_default" property="isDefault" jdbcType="INTEGER"/>
+        <result column="default_user_queue_limit" property="defaultUserQueueLimit" jdbcType="BIGINT"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAll" resultMap="UserGroupResultMap">
+        SELECT id, group_code, name, is_default, default_user_queue_limit, create_time, update_time
+        FROM user_groups
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectById" resultMap="UserGroupResultMap">
+        SELECT id, group_code, name, is_default, default_user_queue_limit, create_time, update_time
+        FROM user_groups
+        WHERE id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectByName" resultMap="UserGroupResultMap">
+        SELECT id, group_code, name, is_default, default_user_queue_limit, create_time, update_time
+        FROM user_groups
+        WHERE name = #{name,jdbcType=VARCHAR}
+    </select>
+
+    <select id="selectDefault" resultMap="UserGroupResultMap">
+        SELECT id, group_code, name, is_default, default_user_queue_limit, create_time, update_time
+        FROM user_groups
+        WHERE is_default = 1
+        ORDER BY id ASC
+        LIMIT 1
+    </select>
+
+    <insert id="insert" parameterType="com.shoebill.resourcegroup.internal.mapper.entity.UserGroupRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO user_groups (group_code, name, is_default, default_user_queue_limit, create_time, update_time)
+        VALUES (#{groupCode,jdbcType=VARCHAR}, #{name,jdbcType=VARCHAR}, #{isDefault,jdbcType=INTEGER},
+                #{defaultUserQueueLimit,jdbcType=BIGINT}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="updateById" parameterType="com.shoebill.resourcegroup.internal.mapper.entity.UserGroupRow">
+        UPDATE user_groups
+        SET group_code = #{groupCode,jdbcType=VARCHAR},
+            name = #{name,jdbcType=VARCHAR},
+            is_default = #{isDefault,jdbcType=INTEGER},
+            default_user_queue_limit = #{defaultUserQueueLimit,jdbcType=BIGINT},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM user_groups
+        WHERE id = #{id,jdbcType=BIGINT}
+    </delete>
+</mapper>

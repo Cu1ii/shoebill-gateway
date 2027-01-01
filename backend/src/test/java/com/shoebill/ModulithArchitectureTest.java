@@ -1,6 +1,6 @@
 package com.shoebill;
 
-import com.shoebill.gateway.config.ShoebillProperties;
+import com.shoebill.common.config.ShoebillProperties;
 import com.shoebill.ratelimiter.RateLimiterFacade;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
@@ -8,11 +8,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.springframework.modulith.core.ApplicationModule;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.validation.annotation.Validated;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,6 +26,23 @@ class ModulithArchitectureTest {
     void verifyModulithBoundaries() {
         ApplicationModules modules = ApplicationModules.of(ShoebillApplication.class);
         modules.verify();
+
+        Set<String> moduleNames = modules.stream()
+                .map(ApplicationModule::getName)
+                .collect(Collectors.toSet());
+        assertFalse(moduleNames.contains("gateway"), "Legacy gateway module must be removed");
+        assertEquals(Set.of(
+                "common",
+                "ratelimiter",
+                "mockupstream",
+                "settings",
+                "supplier",
+                "resourcegroup",
+                "consumption",
+                "identity",
+                "reporter",
+                "inference"
+        ), moduleNames);
     }
 
     @Test
@@ -55,6 +76,9 @@ class ModulithArchitectureTest {
                 ShoebillProperties.Redis.class,
                 ShoebillProperties.Pubsub.class,
                 ShoebillProperties.Ratelimiter.class,
+                ShoebillProperties.Routing.class,
+                ShoebillProperties.Supplier.class,
+                ShoebillProperties.Events.class,
                 ShoebillProperties.Upstream.class,
                 ShoebillProperties.Scheduler.class,
                 ShoebillProperties.RecordWriter.class,

@@ -7,8 +7,6 @@ import com.shoebill.ratelimiter.CancelResult;
 import com.shoebill.ratelimiter.CapacityMath;
 import com.shoebill.ratelimiter.LeaseHandle;
 import com.shoebill.ratelimiter.PolicyLookup;
-import com.shoebill.ratelimiter.QuotaCommand;
-import com.shoebill.ratelimiter.QuotaResult;
 import com.shoebill.ratelimiter.RateLimitMetricsSink;
 import com.shoebill.ratelimiter.RateLimiterFacade;
 import com.shoebill.ratelimiter.RateLimiterRuntimeConfig;
@@ -259,27 +257,6 @@ public final class RedissonRateLimiterFacade implements RateLimiterFacade {
     }
 
     @Override
-    public QuotaResult quota(QuotaCommand cmd) {
-        List<Object> res = luaExecutor.evalMulti(
-                LuaScriptExecutor.QUOTA_CHECK_AND_INC,
-                List.of(RedisKeys.userQuota(cmd.userId())),
-                cmd.mode(),
-                String.valueOf(cmd.quotaLimitMicro()),
-                String.valueOf(cmd.periodMs()),
-                String.valueOf(cmd.initWindowStartMs()),
-                String.valueOf(cmd.initUsedMicro()),
-                String.valueOf(cmd.deltaMicro())
-        );
-        boolean ok = toLong(res, 0, 0L) == 1L;
-        long limitMicro = toLong(res, 1, -1L);
-        long usedAfterMicro = toLong(res, 2, 0L);
-        long remainingMicro = toLong(res, 3, -1L);
-        long windowStartMs = toLong(res, 4, 0L);
-        long resetMs = toLong(res, 5, -1L);
-        return new QuotaResult(ok, limitMicro, usedAfterMicro, remainingMicro, windowStartMs, resetMs);
-    }
-
-    @Override
     public void registerFormalLease(LeaseHandle lease) {
         leaseHeartbeat.register(lease);
     }
@@ -287,11 +264,6 @@ public final class RedissonRateLimiterFacade implements RateLimiterFacade {
     @Override
     public void unregisterFormalLease(String requestId) {
         leaseHeartbeat.unregister(requestId);
-    }
-
-    @Override
-    public void sendQuotaSyncMessage(String messageGroup, String jsonBody) throws ClientException {
-        mqSupport.sendQuotaFifo(config.quotaTopic(), config.quotaTag(), messageGroup, jsonBody);
     }
 
     @Override

@@ -35,10 +35,10 @@ final class RocketMqSupport {
         this.clientConfig = builder.build();
         this.producer = provider.newProducerBuilder()
                 .setClientConfiguration(clientConfig)
-                .setTopics(cfg.waitTopic(), cfg.quotaTopic())
+                .setTopics(cfg.waitTopic())
                 .build();
-        log.info("Initialized RocketMQ producer for topics [{}, {}] at {}",
-                cfg.waitTopic(), cfg.quotaTopic(), cfg.rocketmqEndpoints());
+        log.info("Initialized RocketMQ producer for topic {} at {}",
+                cfg.waitTopic(), cfg.rocketmqEndpoints());
     }
 
     ClientServiceProvider provider() {
@@ -54,16 +54,6 @@ final class RocketMqSupport {
                 .setTopic(parentTopic)
                 .setLiteTopic(liteTopic)
                 .setTag(tag)
-                .setBody(jsonBody.getBytes(StandardCharsets.UTF_8))
-                .build();
-        return producer.send(message);
-    }
-
-    SendReceipt sendQuotaFifo(String quotaTopic, String tag, String messageGroup, String jsonBody) throws ClientException {
-        Message message = provider.newMessageBuilder()
-                .setTopic(quotaTopic)
-                .setTag(tag)
-                .setMessageGroup(messageGroup)
                 .setBody(jsonBody.getBytes(StandardCharsets.UTF_8))
                 .build();
         return producer.send(message);

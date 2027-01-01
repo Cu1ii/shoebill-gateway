@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.supplier.internal.mapper.ModelMapper">
+
+    <resultMap id="ModelResultMap" type="com.shoebill.supplier.internal.mapper.entity.ModelRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="supplier_model_code" property="supplierModelCode" jdbcType="VARCHAR"/>
+        <result column="model_code" property="modelCode" jdbcType="VARCHAR"/>
+        <result column="provider_id" property="providerId" jdbcType="BIGINT"/>
+        <result column="upstream_model" property="upstreamModel" jdbcType="VARCHAR"/>
+        <result column="priority" property="priority" jdbcType="INTEGER"/>
+        <result column="total_concurrency" property="totalConcurrency" jdbcType="BIGINT"/>
+        <result column="total_rpm" property="totalRpm" jdbcType="BIGINT"/>
+        <result column="total_tpm" property="totalTpm" jdbcType="BIGINT"/>
+        <result column="max_output_tokens" property="maxOutputTokens" jdbcType="BIGINT"/>
+        <result column="max_exec_seconds" property="maxExecSeconds" jdbcType="BIGINT"/>
+        <result column="default_user_concurrency" property="defaultUserConcurrency" jdbcType="BIGINT"/>
+        <result column="max_wait_seconds" property="maxWaitSeconds" jdbcType="BIGINT"/>
+        <result column="input_price_per_million" property="inputPricePerMillion" jdbcType="DECIMAL"/>
+        <result column="cached_input_price_per_million" property="cachedInputPricePerMillion" jdbcType="DECIMAL"/>
+        <result column="output_price_per_million" property="outputPricePerMillion" jdbcType="DECIMAL"/>
+        <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAll" resultMap="ModelResultMap">
+        SELECT id, supplier_model_code, model_code, provider_id, upstream_model, priority, total_concurrency,
+               total_rpm, total_tpm, max_output_tokens, max_exec_seconds, default_user_concurrency, max_wait_seconds,
+               input_price_per_million, cached_input_price_per_million, output_price_per_million, status, create_time, update_time
+        FROM models
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectById" resultMap="ModelResultMap">
+        SELECT id, supplier_model_code, model_code, provider_id, upstream_model, priority, total_concurrency,
+               total_rpm, total_tpm, max_output_tokens, max_exec_seconds, default_user_concurrency, max_wait_seconds,
+               input_price_per_million, cached_input_price_per_million, output_price_per_million, status, create_time, update_time
+        FROM models
+        WHERE id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectByProviderAndCode" resultMap="ModelResultMap">
+        SELECT id, supplier_model_code, model_code, provider_id, upstream_model, priority, total_concurrency,
+               total_rpm, total_tpm, max_output_tokens, max_exec_seconds, default_user_concurrency, max_wait_seconds,
+               input_price_per_million, cached_input_price_per_million, output_price_per_million, status, create_time, update_time
+        FROM models
+        WHERE provider_id = #{providerId,jdbcType=BIGINT}
+          AND model_code = #{modelCode,jdbcType=VARCHAR}
+    </select>
+
+    <select id="selectBySupplierModelCode" resultMap="ModelResultMap">
+        SELECT id, supplier_model_code, model_code, provider_id, upstream_model, priority, total_concurrency,
+               total_rpm, total_tpm, max_output_tokens, max_exec_seconds, default_user_concurrency, max_wait_seconds,
+               input_price_per_million, cached_input_price_per_million, output_price_per_million, status, create_time, update_time
+        FROM models
+        WHERE supplier_model_code = #{supplierModelCode,jdbcType=VARCHAR}
+    </select>
+
+    <select id="selectByModelCode" resultMap="ModelResultMap">
+        SELECT id, supplier_model_code, model_code, provider_id, upstream_model, priority, total_concurrency,
+               total_rpm, total_tpm, max_output_tokens, max_exec_seconds, default_user_concurrency, max_wait_seconds,
+               input_price_per_million, cached_input_price_per_million, output_price_per_million, status, create_time, update_time
+        FROM models
+        WHERE model_code = #{modelCode,jdbcType=VARCHAR}
+        ORDER BY priority ASC, id ASC
+    </select>
+
+    <select id="selectByProviderId" resultMap="ModelResultMap">
+        SELECT id, supplier_model_code, model_code, provider_id, upstream_model, priority, total_concurrency,
+               total_rpm, total_tpm, max_output_tokens, max_exec_seconds, default_user_concurrency, max_wait_seconds,
+               input_price_per_million, cached_input_price_per_million, output_price_per_million, status, create_time, update_time
+        FROM models
+        WHERE provider_id = #{providerId,jdbcType=BIGINT}
+        ORDER BY id ASC
+    </select>
+
+    <insert id="insert" parameterType="com.shoebill.supplier.internal.mapper.entity.ModelRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO models (supplier_model_code, model_code, provider_id, upstream_model, priority, total_concurrency,
+                            total_rpm, total_tpm, max_output_tokens, max_exec_seconds, default_user_concurrency,
+                            max_wait_seconds, input_price_per_million, cached_input_price_per_million,
+                            output_price_per_million, status, create_time, update_time)
+        VALUES (#{supplierModelCode,jdbcType=VARCHAR}, #{modelCode,jdbcType=VARCHAR}, #{providerId,jdbcType=BIGINT},
+                #{upstreamModel,jdbcType=VARCHAR}, #{priority,jdbcType=INTEGER}, #{totalConcurrency,jdbcType=BIGINT},
+                #{totalRpm,jdbcType=BIGINT}, #{totalTpm,jdbcType=BIGINT}, #{maxOutputTokens,jdbcType=BIGINT},
+                #{maxExecSeconds,jdbcType=BIGINT}, #{defaultUserConcurrency,jdbcType=BIGINT}, #{maxWaitSeconds,jdbcType=BIGINT},
+                #{inputPricePerMillion,jdbcType=DECIMAL}, #{cachedInputPricePerMillion,jdbcType=DECIMAL},
+                #{outputPricePerMillion,jdbcType=DECIMAL}, #{status,jdbcType=VARCHAR}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="updateById" parameterType="com.shoebill.supplier.internal.mapper.entity.ModelRow">
+        UPDATE models
+        SET supplier_model_code = #{supplierModelCode,jdbcType=VARCHAR},
+            model_code = #{modelCode,jdbcType=VARCHAR},
+            provider_id = #{providerId,jdbcType=BIGINT},
+            upstream_model = #{upstreamModel,jdbcType=VARCHAR},
+            priority = #{priority,jdbcType=INTEGER},
+            total_concurrency = #{totalConcurrency,jdbcType=BIGINT},
+            total_rpm = #{totalRpm,jdbcType=BIGINT},
+            total_tpm = #{totalTpm,jdbcType=BIGINT},
+            max_output_tokens = #{maxOutputTokens,jdbcType=BIGINT},
+            max_exec_seconds = #{maxExecSeconds,jdbcType=BIGINT},
+            default_user_concurrency = #{defaultUserConcurrency,jdbcType=BIGINT},
+            max_wait_seconds = #{maxWaitSeconds,jdbcType=BIGINT},
+            input_price_per_million = #{inputPricePerMillion,jdbcType=DECIMAL},
+            cached_input_price_per_million = #{cachedInputPricePerMillion,jdbcType=DECIMAL},
+            output_price_per_million = #{outputPricePerMillion,jdbcType=DECIMAL},
+            status = #{status,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+</mapper>

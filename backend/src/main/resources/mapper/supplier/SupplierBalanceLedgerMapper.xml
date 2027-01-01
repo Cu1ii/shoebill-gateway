@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.supplier.internal.mapper.SupplierBalanceLedgerMapper">
+
+    <resultMap id="SupplierBalanceLedgerResultMap" type="com.shoebill.supplier.internal.mapper.entity.SupplierBalanceLedgerRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="settlement_key" property="settlementKey" jdbcType="VARCHAR"/>
+        <result column="request_id" property="requestId" jdbcType="VARCHAR"/>
+        <result column="attempt_id" property="attemptId" jdbcType="VARCHAR"/>
+        <result column="provider_id" property="providerId" jdbcType="BIGINT"/>
+        <result column="account_id" property="accountId" jdbcType="BIGINT"/>
+        <result column="balance_scope_code" property="balanceScopeCode" jdbcType="VARCHAR"/>
+        <result column="ledger_type" property="ledgerType" jdbcType="VARCHAR"/>
+        <result column="delta_usd" property="deltaUsd" jdbcType="DECIMAL"/>
+        <result column="api_cost_usd" property="apiCostUsd" jdbcType="DECIMAL"/>
+        <result column="user_cost_usd" property="userCostUsd" jdbcType="DECIMAL"/>
+        <result column="balance_after_usd" property="balanceAfterUsd" jdbcType="DECIMAL"/>
+        <result column="overage_usd" property="overageUsd" jdbcType="DECIMAL"/>
+        <result column="ledger_seq" property="ledgerSeq" jdbcType="BIGINT"/>
+        <result column="remark" property="remark" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectBySettlementKey" resultMap="SupplierBalanceLedgerResultMap">
+        SELECT id, settlement_key, request_id, attempt_id, provider_id, account_id, balance_scope_code, ledger_type,
+               delta_usd, api_cost_usd, user_cost_usd, balance_after_usd, overage_usd, ledger_seq, remark, create_time
+        FROM supplier_balance_ledger
+        WHERE settlement_key = #{settlementKey,jdbcType=VARCHAR}
+    </select>
+
+    <select id="selectByProviderId" resultMap="SupplierBalanceLedgerResultMap">
+        SELECT id, settlement_key, request_id, attempt_id, provider_id, account_id, balance_scope_code, ledger_type,
+               delta_usd, api_cost_usd, user_cost_usd, balance_after_usd, overage_usd, ledger_seq, remark, create_time
+        FROM supplier_balance_ledger
+        WHERE provider_id = #{providerId,jdbcType=BIGINT}
+        ORDER BY id DESC
+        LIMIT #{limit,jdbcType=INTEGER}
+    </select>
+
+    <insert id="insertIgnore" parameterType="com.shoebill.supplier.internal.mapper.entity.SupplierBalanceLedgerRow">
+        INSERT IGNORE INTO supplier_balance_ledger
+            (settlement_key, request_id, attempt_id, provider_id, account_id, balance_scope_code, ledger_type,
+             delta_usd, api_cost_usd, user_cost_usd, balance_after_usd, overage_usd, ledger_seq, remark, create_time)
+        VALUES (#{settlementKey,jdbcType=VARCHAR}, #{requestId,jdbcType=VARCHAR}, #{attemptId,jdbcType=VARCHAR},
+                #{providerId,jdbcType=BIGINT}, #{accountId,jdbcType=BIGINT}, #{balanceScopeCode,jdbcType=VARCHAR},
+                #{ledgerType,jdbcType=VARCHAR}, #{deltaUsd,jdbcType=DECIMAL}, #{apiCostUsd,jdbcType=DECIMAL},
+                #{userCostUsd,jdbcType=DECIMAL}, #{balanceAfterUsd,jdbcType=DECIMAL}, #{overageUsd,jdbcType=DECIMAL},
+                #{ledgerSeq,jdbcType=BIGINT}, #{remark,jdbcType=VARCHAR}, CURRENT_TIMESTAMP)
+    </insert>
+</mapper>

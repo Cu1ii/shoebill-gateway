@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -56,6 +57,8 @@ public class MockUpstreamController {
     private final ScheduledExecutorService executor;
     private final Map<String, ModelConfig> configs = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> keyUsageCounts = new ConcurrentHashMap<>();
+    private final Map<String, ConcurrentLinkedQueue<String>> accountScripts = new ConcurrentHashMap<>();
+    private final List<Map<String, Object>> invocationLog = new ArrayList<>();
     private final Deque<RequestDetail> recentDetails = new ArrayDeque<>();
     private final List<RequestContext> activeContexts = new ArrayList<>();
 
@@ -117,6 +120,12 @@ public class MockUpstreamController {
 
         receivedTotal.incrementAndGet();
         keyUsageCounts.computeIfAbsent(keyFingerprint, k -> new AtomicLong()).incrementAndGet();
+
+        String scriptedAction = pollScriptedAction(keyFingerprint);
+        if (scriptedAction != null && !"SUCCESS".equals(scriptedAction)) {
+            return executeScriptedAction(scriptedAction, keyFingerprint, model, promptTokens, stream);
+        }
+        recordInvocation(keyFingerprint, model, scriptedAction == null ? "NORMAL" : "SUCCESS", 200);
 
         ModelConfig cfg = resolveConfig(model);
         int cachedPromptTokens = computeCachedTokens(promptTokens, cfg.cacheHitRatio);
@@ -231,6 +240,26 @@ public class MockUpstreamController {
         return updated.toView(key);
     }
 
+    @PostMapping("/_mock/account-script")
+    public Map<String, Object> configureAccountScript(@RequestBody JsonNode body) {
+        String rawKey = body != null && body.hasNonNull("accountKey") ? body.get("accountKey").asText("") : "";
+        String fp = keyFingerprint("Bearer " + rawKey);
+        ConcurrentLinkedQueue<String> queue = new ConcurrentLinkedQueue<>();
+        if (body != null && body.has("actions") && body.get("actions").isArray()) {
+            for (JsonNode act : body.get("actions")) {
+                if (act.isTextual() && !act.asText().isBlank()) {
+                    queue.offer(act.asText().trim().toUpperCase());
+                }
+            }
+        }
+        if (queue.isEmpty()) {
+            accountScripts.remove(fp);
+        } else {
+            accountScripts.put(fp, queue);
+        }
+        return Map.of("ok", true, "keyFingerprint", fp, "queuedActions", queue.size());
+    }
+
     @PostMapping("/_mock/reset")
     public Map<String, Object> reset() {
         resetEpoch.incrementAndGet();
@@ -257,6 +286,10 @@ public class MockUpstreamController {
             configs.put(WILDCARD_MODEL, ModelConfig.defaults());
         }
         keyUsageCounts.clear();
+        accountScripts.clear();
+        synchronized (recentLock) {
+            invocationLog.clear();
+        }
         receivedTotal.set(0);
         http200Started.set(0);
         http429Sent.set(0);
@@ -305,6 +338,7 @@ public class MockUpstreamController {
             for (RequestDetail detail : recentDetails) {
                 details.add(detail.toView());
             }
+            result.put("invocationLog", new ArrayList<>(invocationLog));
         }
         result.put("recentRequests", details);
 
@@ -500,6 +534,107 @@ public class MockUpstreamController {
     private void removeActiveContext(RequestContext ctx) {
         synchronized (activeLock) {
             activeContexts.remove(ctx);
+        }
+    }
+
+    private String pollScriptedAction(String keyFingerprint) {
+        ConcurrentLinkedQueue<String> q = accountScripts.get(keyFingerprint);
+        return q == null ? null : q.poll();
+    }
+
+    private void recordInvocation(String keyFingerprint, String model, String action, int status) {
+        synchronized (recentLock) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("seq", invocationLog.size() + 1);
+            entry.put("keyFingerprint", keyFingerprint);
+            entry.put("model", model);
+            entry.put("action", action);
+            entry.put("httpStatus", status);
+            entry.put("timestampMs", System.currentTimeMillis());
+            invocationLog.add(entry);
+        }
+    }
+
+    private ResponseEntity<ResponseBodyEmitter> executeScriptedAction(
+            String action,
+            String keyFingerprint,
+            String model,
+            int promptTokens,
+            boolean stream
+    ) {
+        switch (action) {
+            case "AUTH_401" -> {
+                recordInvocation(keyFingerprint, model, action, 401);
+                ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
+                executor.schedule(() -> {
+                    try {
+                        emitter.send(buildErrorJson("Invalid upstream API key", "authentication_error", "invalid_api_key")
+                                .getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_JSON);
+                        emitter.complete();
+                    } catch (Exception ignored) {}
+                }, 5L, TimeUnit.MILLISECONDS);
+                return ResponseEntity.status(401).contentType(MediaType.APPLICATION_JSON).body(emitter);
+            }
+            case "ACCOUNT_429", "MODEL_429" -> {
+                boolean isAcct = "ACCOUNT_429".equals(action);
+                recordInvocation(keyFingerprint, model, action, 429);
+                http429Sent.incrementAndGet();
+                ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
+                String errJson = buildErrorJson(
+                        isAcct ? "Account rate limit exceeded" : "Model rate limit exceeded",
+                        "rate_limit_error",
+                        isAcct ? "account_rate_limit" : "model_rate_limit");
+                executor.schedule(() -> {
+                    try {
+                        emitter.send(errJson.getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_JSON);
+                        emitter.complete();
+                    } catch (Exception ignored) {}
+                }, 5L, TimeUnit.MILLISECONDS);
+                return ResponseEntity.status(429)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-RateLimit-Scope", isAcct ? "account" : "model")
+                        .header(HttpHeaders.RETRY_AFTER, "2")
+                        .body(emitter);
+            }
+            case "HEARTBEAT_THEN_DROP", "ROLE_ONLY_THEN_DROP",
+                    "CONTENT_THEN_DROP", "REASONING_THEN_DROP", "TOOL_CALL_THEN_DROP" -> {
+                recordInvocation(keyFingerprint, model, action, 200);
+                SseEmitter emitter = new SseEmitter(0L);
+                executor.schedule(() -> {
+                    try {
+                        if ("HEARTBEAT_THEN_DROP".equals(action)) {
+                            emitter.send(SseEmitter.event().comment("heartbeat"));
+                        } else if ("ROLE_ONLY_THEN_DROP".equals(action)) {
+                            emitter.send(SseEmitter.event().data("{\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}"));
+                        } else if ("CONTENT_THEN_DROP".equals(action)) {
+                            emitter.send(SseEmitter.event().data("{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}"));
+                        } else if ("REASONING_THEN_DROP".equals(action)) {
+                            emitter.send(SseEmitter.event().data("{\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"thinking\"}}]}"));
+                        } else {
+                            emitter.send(SseEmitter.event().data("{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\"}]}}]}"));
+                        }
+                        emitter.completeWithError(new IOException("Simulated upstream stream drop: " + action));
+                    } catch (Exception ex) {
+                        emitter.completeWithError(ex);
+                    }
+                }, 10L, TimeUnit.MILLISECONDS);
+                return ResponseEntity.ok()
+                        .contentType(MediaType.TEXT_EVENT_STREAM)
+                        .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+                        .body(emitter);
+            }
+            default -> {
+                recordInvocation(keyFingerprint, model, action, 502);
+                ResponseBodyEmitter emitter = new ResponseBodyEmitter(0L);
+                executor.schedule(() -> {
+                    try {
+                        emitter.send(buildErrorJson("Upstream error", "server_error", "bad_gateway")
+                                .getBytes(StandardCharsets.UTF_8), MediaType.APPLICATION_JSON);
+                        emitter.complete();
+                    } catch (Exception ignored) {}
+                }, 5L, TimeUnit.MILLISECONDS);
+                return ResponseEntity.status(502).contentType(MediaType.APPLICATION_JSON).body(emitter);
+            }
         }
     }
 

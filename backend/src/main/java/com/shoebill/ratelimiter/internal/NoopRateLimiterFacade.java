@@ -4,8 +4,6 @@ import com.shoebill.ratelimiter.AcquireCommand;
 import com.shoebill.ratelimiter.AcquireDecision;
 import com.shoebill.ratelimiter.CancelResult;
 import com.shoebill.ratelimiter.LeaseHandle;
-import com.shoebill.ratelimiter.QuotaCommand;
-import com.shoebill.ratelimiter.QuotaResult;
 import com.shoebill.ratelimiter.RateLimiterFacade;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -57,15 +55,6 @@ class NoopRateLimiterFacade implements RateLimiterFacade {
     @Override
     public BigDecimal reportUpstream429(long modelId) {
         return new BigDecimal("1.00");
-    }
-
-    @Override
-    public QuotaResult quota(QuotaCommand command) {
-        long limit = command.quotaLimitMicro();
-        long used = command.initUsedMicro();
-        long remaining = limit == -1L ? -1L : Math.max(0L, limit - used);
-        boolean ok = !"check".equals(command.mode()) || limit == -1L || (limit - used) > 0L;
-        return new QuotaResult(ok, limit, used, remaining, command.initWindowStartMs(), 0L);
     }
 
     @Override

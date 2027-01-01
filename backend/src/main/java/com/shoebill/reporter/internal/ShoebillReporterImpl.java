@@ -1,5 +1,6 @@
 package com.shoebill.reporter.internal;
 
+import com.shoebill.reporter.ActiveSlotSnapshot;
 import com.shoebill.reporter.CapacityGaugeRow;
 import com.shoebill.reporter.GroupLiveRow;
 import com.shoebill.reporter.LiveStatusView;
@@ -12,7 +13,9 @@ import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -55,6 +58,7 @@ public class ShoebillReporterImpl implements ShoebillReporter {
     private final ConcurrentHashMap<String, Counter> counterCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Timer> timerCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AtomicLong> gaugeHolders = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ActiveSlotSnapshot> activeSlots = new ConcurrentHashMap<>();
 
     public ShoebillReporterImpl(MeterRegistry meterRegistry, String instanceId) {
         this.meterRegistry = meterRegistry;
@@ -240,6 +244,36 @@ public class ShoebillReporterImpl implements ShoebillReporter {
                         r.instanceQueuedRequests()))
                 .toList();
         return new LiveStatusView(LocalDateTime.now().format(TS_FMT), groups, List.of());
+    }
+
+    @Override
+    public void registerActiveSlot(ActiveSlotSnapshot slot) {
+        if (slot != null && slot.requestId() != null) {
+            activeSlots.put(slot.requestId(), slot);
+        }
+    }
+
+    @Override
+    public void unregisterActiveSlot(String requestId) {
+        if (requestId != null) {
+            activeSlots.remove(requestId);
+        }
+    }
+
+    @Override
+    public List<ActiveSlotSnapshot> listActiveSlots() {
+        return List.copyOf(activeSlots.values());
+    }
+
+    @Override
+    public Map<String, Long> queuedCountByGroupModel() {
+        Map<String, Long> counts = new HashMap<>();
+        for (ActiveSlotSnapshot slot : activeSlots.values()) {
+            if (slot.queued()) {
+                counts.merge(slot.groupId() + ":" + slot.modelId(), 1L, Long::sum);
+            }
+        }
+        return counts;
     }
 
     private void putModelGauge(String name, String model, long value) {

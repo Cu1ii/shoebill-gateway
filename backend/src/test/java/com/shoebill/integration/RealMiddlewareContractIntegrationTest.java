@@ -305,7 +305,7 @@ class RealMiddlewareContractIntegrationTest {
         String verifyTopic = prop("shoebill.rocketmq.verify-topic", "topic_ratelimit_verify");
         String verifyCg = prop("shoebill.rocketmq.verify-consumer-group", "cg_verify_ratelimit_verify_enqueue");
         String quotaTopic = prop("shoebill.rocketmq.quota-topic", "topic_user_quota");
-        String quotaCg = prop("shoebill.rocketmq.quota-consumer-group", "cg_gateway_user_quota_sync");
+        String quotaCg = prop("shoebill.rocketmq.quota-consumer-group", "cg_consumption_user_quota_sync");
 
         ClientServiceProvider provider = ClientServiceProvider.loadService();
         ClientConfigurationBuilder cfgBuilder = ClientConfiguration.newBuilder()

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.supplier.internal.mapper.ProviderMapper">
+
+    <resultMap id="ProviderResultMap" type="com.shoebill.supplier.internal.mapper.entity.ProviderRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="provider_code" property="providerCode" jdbcType="VARCHAR"/>
+        <result column="name" property="name" jdbcType="VARCHAR"/>
+        <result column="supplier_type" property="supplierType" jdbcType="VARCHAR"/>
+        <result column="protocol" property="protocol" jdbcType="VARCHAR"/>
+        <result column="base_url" property="baseUrl" jdbcType="VARCHAR"/>
+        <result column="supports_cancel" property="supportsCancel" jdbcType="TINYINT"/>
+        <result column="price_multiplier" property="priceMultiplier" jdbcType="DECIMAL"/>
+        <result column="balance_scope_code" property="balanceScopeCode" jdbcType="VARCHAR"/>
+        <result column="balance_usd" property="balanceUsd" jdbcType="DECIMAL"/>
+        <result column="overage_usd" property="overageUsd" jdbcType="DECIMAL"/>
+        <result column="balance_seq" property="balanceSeq" jdbcType="BIGINT"/>
+        <result column="balance_paused" property="balancePaused" jdbcType="TINYINT"/>
+        <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAll" resultMap="ProviderResultMap">
+        SELECT id, provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
+               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time
+        FROM providers
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectById" resultMap="ProviderResultMap">
+        SELECT id, provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
+               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time
+        FROM providers
+        WHERE id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectByCode" resultMap="ProviderResultMap">
+        SELECT id, provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
+               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time
+        FROM providers
+        WHERE provider_code = #{providerCode,jdbcType=VARCHAR}
+    </select>
+
+    <select id="selectByName" resultMap="ProviderResultMap">
+        SELECT id, provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
+               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time
+        FROM providers
+        WHERE name = #{name,jdbcType=VARCHAR}
+    </select>
+
+    <insert id="insert" parameterType="com.shoebill.supplier.internal.mapper.entity.ProviderRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO providers (provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
+                               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time)
+        VALUES (#{providerCode,jdbcType=VARCHAR}, #{name,jdbcType=VARCHAR}, #{supplierType,jdbcType=VARCHAR},
+                #{protocol,jdbcType=VARCHAR}, #{baseUrl,jdbcType=VARCHAR}, #{supportsCancel,jdbcType=TINYINT},
+                #{priceMultiplier,jdbcType=DECIMAL}, #{balanceScopeCode,jdbcType=VARCHAR},
+                #{balanceUsd,jdbcType=DECIMAL}, #{overageUsd,jdbcType=DECIMAL}, #{balanceSeq,jdbcType=BIGINT},
+                #{balancePaused,jdbcType=TINYINT}, #{status,jdbcType=VARCHAR}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="updateById" parameterType="com.shoebill.supplier.internal.mapper.entity.ProviderRow">
+        UPDATE providers
+        SET provider_code = #{providerCode,jdbcType=VARCHAR},
+            name = #{name,jdbcType=VARCHAR},
+            supplier_type = #{supplierType,jdbcType=VARCHAR},
+            protocol = #{protocol,jdbcType=VARCHAR},
+            base_url = #{baseUrl,jdbcType=VARCHAR},
+            supports_cancel = #{supportsCancel,jdbcType=TINYINT},
+            price_multiplier = #{priceMultiplier,jdbcType=DECIMAL},
+            balance_scope_code = #{balanceScopeCode,jdbcType=VARCHAR},
+            balance_usd = #{balanceUsd,jdbcType=DECIMAL},
+            overage_usd = #{overageUsd,jdbcType=DECIMAL},
+            balance_seq = #{balanceSeq,jdbcType=BIGINT},
+            balance_paused = #{balancePaused,jdbcType=TINYINT},
+            status = #{status,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <update id="updateBalanceSnapshot">
+        UPDATE providers
+        SET balance_usd = #{balanceUsd,jdbcType=DECIMAL},
+            overage_usd = #{overageUsd,jdbcType=DECIMAL},
+            balance_seq = #{balanceSeq,jdbcType=BIGINT},
+            balance_paused = #{balancePaused,jdbcType=TINYINT},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{providerId,jdbcType=BIGINT}
+          AND balance_seq &lt; #{balanceSeq,jdbcType=BIGINT}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM providers
+        WHERE id = #{id,jdbcType=BIGINT}
+    </delete>
+</mapper>

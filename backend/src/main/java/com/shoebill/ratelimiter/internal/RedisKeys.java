@@ -41,10 +41,6 @@ final class RedisKeys {
         return "shoebill:downscale:m:" + modelId;
     }
 
-    static String userQuota(long userId) {
-        return "shoebill:user_quota:" + userId;
-    }
-
     static String settleGuard(String requestId) {
         return "shoebill:settle_guard:" + requestId;
     }

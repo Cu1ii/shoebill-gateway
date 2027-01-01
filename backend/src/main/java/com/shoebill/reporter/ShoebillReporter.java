@@ -1,6 +1,7 @@
 package com.shoebill.reporter;
 
 import java.util.List;
+import java.util.Map;
 
 public interface ShoebillReporter {
     void recordRequest(RequestMetricEvent event);
@@ -14,4 +15,18 @@ public interface ShoebillReporter {
     void refreshCapacityGauges(List<CapacityGaugeRow> rows);
 
     LiveStatusView getLiveStatus();
+
+    default void registerActiveSlot(ActiveSlotSnapshot slot) {
+    }
+
+    default void unregisterActiveSlot(String requestId) {
+    }
+
+    default List<ActiveSlotSnapshot> listActiveSlots() {
+        return List.of();
+    }
+
+    default Map<String, Long> queuedCountByGroupModel() {
+        return Map.of();
+    }
 }

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.consumption.internal.mapper.UserQuotaMapper">
+
+    <resultMap id="UserQuotaResultMap" type="com.shoebill.consumption.internal.mapper.entity.UserQuotaRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="user_id" property="userId" jdbcType="BIGINT"/>
+        <result column="user_code" property="userCode" jdbcType="VARCHAR"/>
+        <result column="quota_limit" property="quotaLimit" jdbcType="DECIMAL"/>
+        <result column="quota_period" property="quotaPeriod" jdbcType="VARCHAR"/>
+        <result column="quota_window_start_time" property="quotaWindowStartTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="quota_used" property="quotaUsed" jdbcType="DECIMAL"/>
+        <result column="quota_reserved" property="quotaReserved" jdbcType="DECIMAL"/>
+        <result column="overage_usd" property="overageUsd" jdbcType="DECIMAL"/>
+        <result column="paused_for_overage" property="pausedForOverage" jdbcType="TINYINT"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, user_id, user_code, quota_limit, quota_period, quota_window_start_time,
+        quota_used, quota_reserved, overage_usd, paused_for_overage, create_time, update_time
+    </sql>
+
+    <select id="selectAll" resultMap="UserQuotaResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM user_quotas
+        ORDER BY user_id ASC
+    </select>
+
+    <select id="selectByUserId" resultMap="UserQuotaResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM user_quotas
+        WHERE user_id = #{userId,jdbcType=BIGINT}
+    </select>
+
+    <insert id="upsert" parameterType="com.shoebill.consumption.internal.mapper.entity.UserQuotaRow">
+        INSERT INTO user_quotas (
+            user_id, user_code, quota_limit, quota_period, quota_window_start_time,
+            quota_used, quota_reserved, overage_usd, paused_for_overage
+        ) VALUES (
+            #{userId,jdbcType=BIGINT}, #{userCode,jdbcType=VARCHAR},
+            #{quotaLimit,jdbcType=DECIMAL}, #{quotaPeriod,jdbcType=VARCHAR},
+            #{quotaWindowStartTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+            #{quotaUsed,jdbcType=DECIMAL}, #{quotaReserved,jdbcType=DECIMAL},
+            #{overageUsd,jdbcType=DECIMAL}, #{pausedForOverage,jdbcType=TINYINT}
+        )
+        ON DUPLICATE KEY UPDATE
+            user_code = VALUES(user_code),
+            quota_limit = VALUES(quota_limit),
+            quota_period = VALUES(quota_period),
+            quota_window_start_time = VALUES(quota_window_start_time),
+            quota_used = VALUES(quota_used),
+            quota_reserved = VALUES(quota_reserved),
+            overage_usd = VALUES(overage_usd),
+            paused_for_overage = VALUES(paused_for_overage),
+            update_time = CURRENT_TIMESTAMP
+    </insert>
+
+    <update id="updateQuotaSnapshotMonotonic">
+        UPDATE user_quotas
+        SET quota_window_start_time = #{quotaWindowStartTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+            quota_used = #{quotaUsed,jdbcType=DECIMAL},
+            quota_reserved = #{quotaReserved,jdbcType=DECIMAL},
+            overage_usd = #{overageUsd,jdbcType=DECIMAL},
+            paused_for_overage = #{pausedForOverage,jdbcType=TINYINT},
+            update_time = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId,jdbcType=BIGINT}
+          AND (
+              quota_window_start_time IS NULL
+              OR quota_window_start_time &lt; #{quotaWindowStartTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP}
+              OR (
+                  quota_window_start_time = #{quotaWindowStartTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP}
+                  AND quota_used &lt;= #{quotaUsed,jdbcType=DECIMAL}
+              )
+          )
+    </update>
+</mapper>

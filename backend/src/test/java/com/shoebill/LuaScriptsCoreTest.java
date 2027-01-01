@@ -3,6 +3,7 @@ package com.shoebill;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -237,74 +238,131 @@ class LuaScriptsCoreTest {
     }
 
     @Test
-    void quotaCheckAndIncHandlesMicroUsdWindowRolloverDeductAndUnlimited() {
-        List<String> keys = List.of("shoebill:user_quota:501");
+    void userBudgetOpsHandlesReserveCrossWindowOverageAndIdempotency() {
+        List<String> keys = List.of(
+                "shoebill:user_budget:501",
+                "shoebill:user_budget:res:r1",
+                "shoebill:user_budget:settle:s1"
+        );
         long t0 = redis.nowMs;
         long fiveHours = 18_000_000L;
         long oneUsdMicro = 1_000_000L;
 
-        // Check ok when remaining > 0 (even with deltaMicro=0; no deduction)
-        LuaValue c1 = redis.eval("quota_check_and_inc.lua", keys,
-                "check", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "20000", "0");
-        assertEquals(1, c1.get(1).toint());
-        assertEquals(20_000L, c1.get(3).tolong());
-        assertEquals(980_000L, c1.get(4).tolong());
+        // Reset user budget to $1.00
+        LuaValue reset = redis.eval("user_budget_ops.lua", keys,
+                "reset", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "0", "0", "604800");
+        assertEquals(1, reset.get(1).toint());
+        assertEquals(1_000_000L, reset.get(5).tolong());
 
-        // Deduct 0.001420 USD (1420 micro-USD)
-        LuaValue d1 = redis.eval("quota_check_and_inc.lua", keys,
-                "deduct", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "20000", "1420");
-        assertEquals(1, d1.get(1).toint());
-        assertEquals(21_420L, d1.get(3).tolong());
-        assertEquals(-1L, redis.ttls.get("shoebill:user_quota:501"));
+        // Request 1 atomically reserves $0.80 -> succeeds, available drops to $0.20
+        LuaValue res1 = redis.eval("user_budget_ops.lua", keys,
+                "reserve", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "800000", "0", "604800");
+        assertEquals(1, res1.get(1).toint());
+        assertEquals(800_000L, res1.get(4).tolong());
+        assertEquals(200_000L, res1.get(5).tolong());
 
-        // Roll forward by 2 windows + 130s -> must jump start by 2 * 5h and reset used to 0 BEFORE deduct!
-        redis.advanceMs(fiveHours * 2 + 130_000L);
-        LuaValue dRoll = redis.eval("quota_check_and_inc.lua", keys,
-                "deduct", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "999999");
-        assertEquals(999_999L, dRoll.get(3).tolong());
-        assertEquals(1L, dRoll.get(4).tolong());
-        assertEquals(t0 + fiveHours * 2, dRoll.get(5).tolong());
-        assertEquals(t0 + fiveHours * 3, dRoll.get(6).tolong());
+        // Request 2 tries to reserve $0.80 concurrently -> MUST fail (only $0.20 available)
+        List<String> keys2 = List.of("shoebill:user_budget:501", "shoebill:user_budget:res:r2", "");
+        LuaValue res2 = redis.eval("user_budget_ops.lua", keys2,
+                "reserve", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "800000", "0", "604800");
+        assertEquals(0, res2.get(1).toint());
+        assertEquals(4, res2.get(10).toint());
 
-        // Remaining is 1 micro-USD (> 0) -> MUST STILL ALLOW next request
-        LuaValue cStillOk = redis.eval("quota_check_and_inc.lua", keys,
-                "check", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "0");
-        assertEquals(1, cStillOk.get(1).toint());
-        assertEquals(1L, cStillOk.get(4).tolong());
+        // Settle r1 with actual $0.50 -> releases $0.80 reserve, charges $0.50, available becomes $0.50
+        LuaValue set1 = redis.eval("user_budget_ops.lua", keys,
+                "settle", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "500000", String.valueOf(t0), "604800");
+        assertEquals(1, set1.get(1).toint());
+        assertEquals(500_000L, set1.get(3).tolong());
+        assertEquals(0L, set1.get(4).tolong());
+        assertEquals(500_000L, set1.get(5).tolong());
 
-        // Deduct 2500 micro-USD causing slight overspend (used = 1,002,499 > 1,000,000) -> next check MUST reject!
-        LuaValue dOver = redis.eval("quota_check_and_inc.lua", keys,
-                "deduct", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "2500");
-        assertEquals(1_002_499L, dOver.get(3).tolong());
-        assertEquals(0L, dOver.get(4).tolong());
+        // Duplicate settle with same key & amount -> idempotent replay (code=2), no double charge!
+        LuaValue dup = redis.eval("user_budget_ops.lua", keys,
+                "settle", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "500000", String.valueOf(t0), "604800");
+        assertEquals(1, dup.get(1).toint());
+        assertEquals(2, dup.get(10).toint());
+        assertEquals(500_000L, dup.get(3).tolong());
 
-        LuaValue cFail = redis.eval("quota_check_and_inc.lua", keys,
-                "check", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "0");
-        assertEquals(0, cFail.get(1).toint());
-        assertEquals(0L, cFail.get(4).tolong());
+        // Same settlementKey with DIFFERENT amount -> MUST reject overwrite (code=9)!
+        LuaValue conflict = redis.eval("user_budget_ops.lua", keys,
+                "settle", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "900000", String.valueOf(t0), "604800");
+        assertEquals(0, conflict.get(1).toint());
+        assertEquals(9, conflict.get(10).toint());
 
-        // Admin lowers limit_micro from 1,000,000 to 500,000 -> next check MUST sync and reject immediately
-        LuaValue cLowered = redis.eval("quota_check_and_inc.lua", keys,
-                "check", "500000", String.valueOf(fiveHours), String.valueOf(t0), "0", "0");
-        assertEquals(0, cLowered.get(1).toint());
-        assertEquals(500_000L, cLowered.get(2).tolong());
-        assertEquals(0L, cLowered.get(4).tolong());
-        assertEquals("500000", redis.hashes.get("shoebill:user_quota:501").get("quota_limit_micro"));
+        // Cross-window protection: advance past 5h window, replay an old-window settle -> MUST NOT deduct from new window!
+        redis.advanceMs(fiveHours + 1_000L);
+        List<String> keysOldWin = List.of("shoebill:user_budget:501", "", "shoebill:user_budget:settle:s-old");
+        LuaValue cross = redis.eval("user_budget_ops.lua", keysOldWin,
+                "settle", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "300000", String.valueOf(t0), "604800");
+        assertEquals(1, cross.get(1).toint());
+        assertEquals(5, cross.get(10).toint());
+        assertEquals(0L, cross.get(3).tolong());
 
-        // Admin raises limit_micro to 2,000,000 -> next check MUST sync and allow immediately
-        LuaValue cRaised = redis.eval("quota_check_and_inc.lua", keys,
-                "check", "2000000", String.valueOf(fiveHours), String.valueOf(t0), "0", "0");
-        assertEquals(1, cRaised.get(1).toint());
-        assertEquals(2_000_000L, cRaised.get(2).tolong());
-        assertEquals(997_501L, cRaised.get(4).tolong());
-        assertEquals("2000000", redis.hashes.get("shoebill:user_quota:501").get("quota_limit_micro"));
+        // Overage: charge $1.20 against $1.00 -> used=1,200,000, overage=200,000, paused=1
+        List<String> keysOver = List.of("shoebill:user_budget:501", "", "shoebill:user_budget:settle:s-over");
+        LuaValue over = redis.eval("user_budget_ops.lua", keysOver,
+                "settle", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "1200000", "0", "604800");
+        assertEquals(1, over.get(1).toint());
+        assertEquals(200_000L, over.get(8).tolong());
+        assertEquals(1, over.get(9).toint());
 
-        // Unlimited (-1)
-        LuaValue resetUnlim = redis.eval("quota_check_and_inc.lua", keys,
-                "reset", "-1", "0", String.valueOf(redis.nowMs), "0", "0");
-        assertEquals(1, resetUnlim.get(1).toint());
-        assertEquals(-1L, resetUnlim.get(4).tolong());
-        assertEquals(-1L, resetUnlim.get(6).tolong());
+        // Next check while paused -> rejected with code=3
+        LuaValue pausedCheck = redis.eval("user_budget_ops.lua", keys,
+                "check", String.valueOf(oneUsdMicro), String.valueOf(fiveHours), String.valueOf(t0), "0", "100", "0", "604800");
+        assertEquals(0, pausedCheck.get(1).toint());
+        assertEquals(3, pausedCheck.get(10).toint());
+    }
+
+    @Test
+    void supplierBalanceOpsHandlesReserveDiffReleaseOverageAndChangelog() {
+        List<String> keys1 = List.of(
+                "shoebill:supplier:bal:sup_a",
+                "shoebill:supplier:res:sr1",
+                "shoebill:supplier:settle:sk1",
+                "shoebill:supplier:changelog"
+        );
+        // Reserve $0.80 against $1.00 initial balance -> OK
+        LuaValue r1 = redis.eval("supplier_balance_ops.lua", keys1,
+                "reserve", "1000000", "800000", "", "", "604800");
+        assertEquals(1, r1.get(1).toint());
+        assertEquals(800_000L, r1.get(3).tolong());
+        assertEquals(200_000L, r1.get(4).tolong());
+
+        // Concurrent $0.80 reserve -> fails with code=5 (ESTIMATE_EXCEEDS_AVAILABLE, balance still > 0)
+        List<String> keys2 = List.of("shoebill:supplier:bal:sup_a", "shoebill:supplier:res:sr2", "", "shoebill:supplier:changelog");
+        LuaValue r2 = redis.eval("supplier_balance_ops.lua", keys2,
+                "reserve", "1000000", "800000", "", "", "604800");
+        assertEquals(0, r2.get(1).toint());
+        assertEquals(5, r2.get(8).toint());
+
+        // Settle sr1 for $0.50 -> balance becomes $0.50, seq=1, changelog written atomically!
+        LuaValue s1 = redis.eval("supplier_balance_ops.lua", keys1,
+                "settle", "1000000", "500000", "sk1", "{\"settlementKey\":\"sk1\",\"providerId\":1", "604800");
+        assertEquals(1, s1.get(1).toint());
+        assertEquals(500_000L, s1.get(2).tolong());
+        assertEquals(0L, s1.get(3).tolong());
+        assertEquals(1L, s1.get(7).tolong());
+        String changelogJson = redis.hashes.get("shoebill:supplier:changelog").get("sk1");
+        assertNotNull(changelogJson);
+        assertTrue(changelogJson.contains("\"balanceAfterMicro\":500000"));
+        assertTrue(changelogJson.contains("\"ledgerSeq\":1"));
+
+        // Price increase / overage: settle $0.70 against remaining $0.50 -> balance=0, overage=$0.20, paused=1, seq=2
+        List<String> keysOver = List.of("shoebill:supplier:bal:sup_a", "", "shoebill:supplier:settle:sk2", "shoebill:supplier:changelog");
+        LuaValue sOver = redis.eval("supplier_balance_ops.lua", keysOver,
+                "settle", "1000000", "700000", "sk2", "{\"settlementKey\":\"sk2\",\"providerId\":1", "604800");
+        assertEquals(1, sOver.get(1).toint());
+        assertEquals(0L, sOver.get(2).tolong());
+        assertEquals(200_000L, sOver.get(5).tolong());
+        assertEquals(1, sOver.get(6).toint());
+        assertEquals(2L, sOver.get(7).tolong());
+
+        // Unlimited (-1) supplier always succeeds without deduction
+        List<String> keysUnlim = List.of("shoebill:supplier:bal:sup_unlim", "shoebill:supplier:res:sr_u", "", "shoebill:supplier:changelog");
+        LuaValue uRes = redis.eval("supplier_balance_ops.lua", keysUnlim,
+                "reserve", "-1", "9999999", "", "", "604800");
+        assertEquals(1, uRes.get(1).toint());
+        assertEquals(-1L, uRes.get(4).tolong());
     }
 
     private static List<String> acquireKeys(long u, long g, long m, String reqId) {

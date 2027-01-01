@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.resourcegroup.internal.mapper.UserGroupMembershipMapper">
+
+    <resultMap id="UserGroupMembershipResultMap" type="com.shoebill.resourcegroup.internal.mapper.entity.UserGroupMembershipRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="user_id" property="userId" jdbcType="BIGINT"/>
+        <result column="user_code" property="userCode" jdbcType="VARCHAR"/>
+        <result column="group_id" property="groupId" jdbcType="BIGINT"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAll" resultMap="UserGroupMembershipResultMap">
+        SELECT id, user_id, user_code, group_id, create_time, update_time
+        FROM user_group_memberships
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectByUserId" resultMap="UserGroupMembershipResultMap">
+        SELECT id, user_id, user_code, group_id, create_time, update_time
+        FROM user_group_memberships
+        WHERE user_id = #{userId,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectByGroupId" resultMap="UserGroupMembershipResultMap">
+        SELECT id, user_id, user_code, group_id, create_time, update_time
+        FROM user_group_memberships
+        WHERE group_id = #{groupId,jdbcType=BIGINT}
+        ORDER BY id ASC
+    </select>
+
+    <select id="countByGroupId" resultType="long">
+        SELECT COUNT(id)
+        FROM user_group_memberships
+        WHERE group_id = #{groupId,jdbcType=BIGINT}
+    </select>
+
+    <insert id="upsert" parameterType="com.shoebill.resourcegroup.internal.mapper.entity.UserGroupMembershipRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO user_group_memberships (user_id, user_code, group_id, create_time, update_time)
+        VALUES (#{userId,jdbcType=BIGINT}, #{userCode,jdbcType=VARCHAR}, #{groupId,jdbcType=BIGINT},
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ON DUPLICATE KEY UPDATE
+            group_id = #{groupId,jdbcType=BIGINT},
+            user_code = #{userCode,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+    </insert>
+
+    <update id="reassignGroup">
+        UPDATE user_group_memberships
+        SET group_id = #{toGroupId,jdbcType=BIGINT},
+            update_time = CURRENT_TIMESTAMP
+        WHERE group_id = #{fromGroupId,jdbcType=BIGINT}
+    </update>
+
+    <delete id="deleteByUserId">
+        DELETE FROM user_group_memberships
+        WHERE user_id = #{userId,jdbcType=BIGINT}
+    </delete>
+</mapper>

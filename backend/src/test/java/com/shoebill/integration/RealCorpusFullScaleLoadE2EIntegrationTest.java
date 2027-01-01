@@ -9,7 +9,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shoebill.MockCorpusLoader;
 import com.shoebill.ShoebillApplication;
-import com.shoebill.gateway.records.UsageRecordWriter;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -435,12 +434,10 @@ class RealCorpusFullScaleLoadE2EIntegrationTest {
         assertEquals(totalReplies, streamSuccess.get() + nonStreamSuccess.get());
         assertEquals(0L, UPSTREAM_DOWNSTREAM_KEY_LEAKS.get());
 
-        // Verify UsageRecordWriter drained ALL 10,773 rows to MySQL with ZERO drops on BOTH instances!
+        // Verify ALL 10,773 rows persisted to MySQL on BOTH instances!
         waitUntil(() -> countUsageRecordsByUsers(sweepUserIds) >= totalReplies, 20_000L);
         long dbCount = countUsageRecordsByUsers(sweepUserIds);
         assertEquals(totalReplies, dbCount, "MySQL usage_records must match 100% of swept corpus replies");
-        assertEquals(0L, gw1Ctx.getBean(UsageRecordWriter.class).getDroppedCount(), "gw-load-1 dropped usage records!");
-        assertEquals(0L, gw2Ctx.getBean(UsageRecordWriter.class).getDroppedCount(), "gw-load-2 dropped usage records!");
 
         // Verify ALL 24 upstream Provider Keys participated
         assertEquals(24, UPSTREAM_PROVIDER_KEY_HITS.size(), "All 24 upstream provider keys must be exercised");
@@ -627,8 +624,6 @@ class RealCorpusFullScaleLoadE2EIntegrationTest {
         assertEquals(expectedTightAndForbiddenRows, dbTotalRows, "MySQL usage_records must match 100% of 500 mixed requests");
         assertEquals(clientOk.get(), dbSuccessRows, "MySQL is_success=1 count must equal client 200 count");
         assertTrue(dbQueuedAllowRows > 0, "Expected real RocketMQ queued_allow requests under tightModel contention, got 0");
-        assertEquals(0L, gw1Ctx.getBean(UsageRecordWriter.class).getDroppedCount());
-        assertEquals(0L, gw2Ctx.getBean(UsageRecordWriter.class).getDroppedCount());
 
         // Wait for RocketMQ FIFO users.quota_used write-back to converge with usage_records SUM(cost_usd)
         waitUntil(() -> {

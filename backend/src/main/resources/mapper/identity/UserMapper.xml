@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.identity.internal.mapper.UserMapper">
+
+    <resultMap id="UserResultMap" type="com.shoebill.identity.internal.entity.UserRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="user_code" property="userCode" jdbcType="VARCHAR"/>
+        <result column="name" property="name" jdbcType="VARCHAR"/>
+        <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="UserColumns">
+        id, user_code, name, status, create_time, update_time
+    </sql>
+
+    <select id="selectAll" resultMap="UserResultMap">
+        SELECT <include refid="UserColumns"/>
+        FROM users
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectById" resultMap="UserResultMap">
+        SELECT <include refid="UserColumns"/>
+        FROM users
+        WHERE id = #{id,jdbcType=BIGINT}
+    </select>
+
+    <select id="selectByCode" resultMap="UserResultMap">
+        SELECT <include refid="UserColumns"/>
+        FROM users
+        WHERE user_code = #{userCode,jdbcType=VARCHAR}
+    </select>
+
+    <select id="selectByName" resultMap="UserResultMap">
+        SELECT <include refid="UserColumns"/>
+        FROM users
+        WHERE name = #{name,jdbcType=VARCHAR}
+        ORDER BY id ASC
+    </select>
+
+    <insert id="insert" parameterType="com.shoebill.identity.internal.entity.UserRow"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO users (user_code, name, status, create_time, update_time)
+        VALUES (#{userCode,jdbcType=VARCHAR}, #{name,jdbcType=VARCHAR}, #{status,jdbcType=VARCHAR},
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="updateStatus">
+        UPDATE users
+        SET status = #{status,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+</mapper>

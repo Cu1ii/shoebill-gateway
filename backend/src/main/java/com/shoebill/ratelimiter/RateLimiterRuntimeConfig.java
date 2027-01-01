@@ -22,8 +22,6 @@ public record RateLimiterRuntimeConfig(
         String waitTopic,
         String waitTag,
         String waitConsumerGroup,
-        String quotaTopic,
-        String quotaTag,
         boolean liteSelective,
         long idleUnsubscribeSeconds
 ) {

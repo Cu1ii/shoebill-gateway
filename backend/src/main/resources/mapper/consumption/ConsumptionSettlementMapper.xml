@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.consumption.internal.mapper.ConsumptionSettlementMapper">
+
+    <resultMap id="ConsumptionSettlementResultMap" type="com.shoebill.consumption.internal.mapper.entity.ConsumptionSettlementRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="event_id" property="eventId" jdbcType="VARCHAR"/>
+        <result column="request_id" property="requestId" jdbcType="VARCHAR"/>
+        <result column="attempt_id" property="attemptId" jdbcType="VARCHAR"/>
+        <result column="settlement_key" property="settlementKey" jdbcType="VARCHAR"/>
+        <result column="user_id" property="userId" jdbcType="BIGINT"/>
+        <result column="user_code" property="userCode" jdbcType="VARCHAR"/>
+        <result column="supplier_id" property="supplierId" jdbcType="BIGINT"/>
+        <result column="supplier_code" property="supplierCode" jdbcType="VARCHAR"/>
+        <result column="model_id" property="modelId" jdbcType="BIGINT"/>
+        <result column="model_code" property="modelCode" jdbcType="VARCHAR"/>
+        <result column="account_id" property="accountId" jdbcType="BIGINT"/>
+        <result column="account_code" property="accountCode" jdbcType="VARCHAR"/>
+        <result column="supplier_type" property="supplierType" jdbcType="VARCHAR"/>
+        <result column="user_reservation_id" property="userReservationId" jdbcType="VARCHAR"/>
+        <result column="supplier_reservation_id" property="supplierReservationId" jdbcType="VARCHAR"/>
+        <result column="input_price_per_million" property="inputPricePerMillion" jdbcType="DECIMAL"/>
+        <result column="cached_input_price_per_million" property="cachedInputPricePerMillion" jdbcType="DECIMAL"/>
+        <result column="output_price_per_million" property="outputPricePerMillion" jdbcType="DECIMAL"/>
+        <result column="price_multiplier" property="priceMultiplier" jdbcType="DECIMAL"/>
+        <result column="input_tokens" property="inputTokens" jdbcType="BIGINT"/>
+        <result column="cached_input_tokens" property="cachedInputTokens" jdbcType="BIGINT"/>
+        <result column="output_tokens" property="outputTokens" jdbcType="BIGINT"/>
+        <result column="zero_output_waived" property="zeroOutputWaived" jdbcType="TINYINT"/>
+        <result column="api_cost_usd" property="apiCostUsd" jdbcType="DECIMAL"/>
+        <result column="user_cost_usd" property="userCostUsd" jdbcType="DECIMAL"/>
+        <result column="overage_usd" property="overageUsd" jdbcType="DECIMAL"/>
+        <result column="fee_known" property="feeKnown" jdbcType="TINYINT"/>
+        <result column="settlement_status" property="settlementStatus" jdbcType="VARCHAR"/>
+        <result column="quota_window_start_time" property="quotaWindowStartTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="reconcile_note" property="reconcileNote" jdbcType="VARCHAR"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, event_id, request_id, attempt_id, settlement_key,
+        user_id, user_code, supplier_id, supplier_code, model_id, model_code, account_id, account_code,
+        supplier_type, user_reservation_id, supplier_reservation_id,
+        input_price_per_million, cached_input_price_per_million, output_price_per_million, price_multiplier,
+        input_tokens, cached_input_tokens, output_tokens, zero_output_waived,
+        api_cost_usd, user_cost_usd, overage_usd, fee_known, settlement_status,
+        quota_window_start_time, reconcile_note, create_time, update_time
+    </sql>
+
+    <sql id="InsertColumns">
+        event_id, request_id, attempt_id, settlement_key,
+        user_id, user_code, supplier_id, supplier_code, model_id, model_code, account_id, account_code,
+        supplier_type, user_reservation_id, supplier_reservation_id,
+        input_price_per_million, cached_input_price_per_million, output_price_per_million, price_multiplier,
+        input_tokens, cached_input_tokens, output_tokens, zero_output_waived,
+        api_cost_usd, user_cost_usd, overage_usd, fee_known, settlement_status,
+        quota_window_start_time, reconcile_note
+    </sql>
+
+    <select id="selectBySettlementKey" resultMap="ConsumptionSettlementResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM consumption_settlements
+        WHERE settlement_key = #{settlementKey,jdbcType=VARCHAR}
+    </select>
+
+    <select id="selectByEventId" resultMap="ConsumptionSettlementResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM consumption_settlements
+        WHERE event_id = #{eventId,jdbcType=VARCHAR}
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectByRequestId" resultMap="ConsumptionSettlementResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM consumption_settlements
+        WHERE request_id = #{requestId,jdbcType=VARCHAR}
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectPendingReconcile" resultMap="ConsumptionSettlementResultMap">
+        SELECT <include refid="BaseColumns"/>
+        FROM consumption_settlements
+        WHERE settlement_status = 'PENDING_RECONCILE'
+        ORDER BY create_time ASC, id ASC
+        LIMIT #{limit,jdbcType=INTEGER}
+    </select>
+
+    <insert id="insertIgnore" parameterType="com.shoebill.consumption.internal.mapper.entity.ConsumptionSettlementRow">
+        INSERT IGNORE INTO consumption_settlements (<include refid="InsertColumns"/>)
+        VALUES (
+            #{eventId,jdbcType=VARCHAR}, #{requestId,jdbcType=VARCHAR},
+            #{attemptId,jdbcType=VARCHAR}, #{settlementKey,jdbcType=VARCHAR},
+            #{userId,jdbcType=BIGINT}, #{userCode,jdbcType=VARCHAR},
+            #{supplierId,jdbcType=BIGINT}, #{supplierCode,jdbcType=VARCHAR},
+            #{modelId,jdbcType=BIGINT}, #{modelCode,jdbcType=VARCHAR},
+            #{accountId,jdbcType=BIGINT}, #{accountCode,jdbcType=VARCHAR},
+            #{supplierType,jdbcType=VARCHAR},
+            #{userReservationId,jdbcType=VARCHAR}, #{supplierReservationId,jdbcType=VARCHAR},
+            #{inputPricePerMillion,jdbcType=DECIMAL}, #{cachedInputPricePerMillion,jdbcType=DECIMAL},
+            #{outputPricePerMillion,jdbcType=DECIMAL}, #{priceMultiplier,jdbcType=DECIMAL},
+            #{inputTokens,jdbcType=BIGINT}, #{cachedInputTokens,jdbcType=BIGINT}, #{outputTokens,jdbcType=BIGINT},
+            #{zeroOutputWaived,jdbcType=TINYINT},
+            #{apiCostUsd,jdbcType=DECIMAL}, #{userCostUsd,jdbcType=DECIMAL}, #{overageUsd,jdbcType=DECIMAL},
+            #{feeKnown,jdbcType=TINYINT}, #{settlementStatus,jdbcType=VARCHAR},
+            #{quotaWindowStartTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+            #{reconcileNote,jdbcType=VARCHAR}
+        )
+    </insert>
+
+    <update id="updateSettlementResult" parameterType="com.shoebill.consumption.internal.mapper.entity.ConsumptionSettlementRow">
+        UPDATE consumption_settlements
+        SET user_reservation_id = #{userReservationId,jdbcType=VARCHAR},
+            supplier_reservation_id = #{supplierReservationId,jdbcType=VARCHAR},
+            input_tokens = #{inputTokens,jdbcType=BIGINT},
+            cached_input_tokens = #{cachedInputTokens,jdbcType=BIGINT},
+            output_tokens = #{outputTokens,jdbcType=BIGINT},
+            zero_output_waived = #{zeroOutputWaived,jdbcType=TINYINT},
+            api_cost_usd = #{apiCostUsd,jdbcType=DECIMAL},
+            user_cost_usd = #{userCostUsd,jdbcType=DECIMAL},
+            overage_usd = #{overageUsd,jdbcType=DECIMAL},
+            fee_known = #{feeKnown,jdbcType=TINYINT},
+            settlement_status = #{settlementStatus,jdbcType=VARCHAR},
+            quota_window_start_time = #{quotaWindowStartTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+            reconcile_note = #{reconcileNote,jdbcType=VARCHAR},
+            update_time = CURRENT_TIMESTAMP
+        <choose>
+            <when test="id != null">
+                WHERE id = #{id,jdbcType=BIGINT}
+            </when>
+            <otherwise>
+                WHERE settlement_key = #{settlementKey,jdbcType=VARCHAR}
+            </otherwise>
+        </choose>
+    </update>
+</mapper>

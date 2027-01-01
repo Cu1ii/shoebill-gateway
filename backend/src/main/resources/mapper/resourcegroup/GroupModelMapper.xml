@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shoebill.resourcegroup.internal.mapper.GroupModelMapper">
+
+    <resultMap id="GroupModelResultMap" type="com.shoebill.resourcegroup.internal.mapper.entity.GroupModelRow">
+        <id column="id" property="id" jdbcType="BIGINT"/>
+        <result column="group_id" property="groupId" jdbcType="BIGINT"/>
+        <result column="model_id" property="modelId" jdbcType="BIGINT"/>
+        <result column="capacity_percent" property="capacityPercent" jdbcType="INTEGER"/>
+        <result column="user_concurrency_limit" property="userConcurrencyLimit" jdbcType="BIGINT"/>
+        <result column="user_queue_limit" property="userQueueLimit" jdbcType="BIGINT"/>
+        <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <select id="selectAll" resultMap="GroupModelResultMap">
+        SELECT id, group_id, model_id, capacity_percent, user_concurrency_limit, user_queue_limit,
+               create_time, update_time
+        FROM group_models
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectByModelId" resultMap="GroupModelResultMap">
+        SELECT id, group_id, model_id, capacity_percent, user_concurrency_limit, user_queue_limit,
+               create_time, update_time
+        FROM group_models
+        WHERE model_id = #{modelId,jdbcType=BIGINT}
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectByGroupId" resultMap="GroupModelResultMap">
+        SELECT id, group_id, model_id, capacity_percent, user_concurrency_limit, user_queue_limit,
+               create_time, update_time
+        FROM group_models
+        WHERE group_id = #{groupId,jdbcType=BIGINT}
+        ORDER BY id ASC
+    </select>
+
+    <select id="selectByGroupAndModel" resultMap="GroupModelResultMap">
+        SELECT id, group_id, model_id, capacity_percent, user_concurrency_limit, user_queue_limit,
+               create_time, update_time
+        FROM group_models
+        WHERE group_id = #{groupId,jdbcType=BIGINT} AND model_id = #{modelId,jdbcType=BIGINT}
+        ORDER BY id ASC
+        LIMIT 1
+    </select>
+
+    <insert id="insertBatch" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO group_models (group_id, model_id, capacity_percent, user_concurrency_limit,
+                                  user_queue_limit, create_time, update_time)
+        VALUES
+        <foreach collection="items" item="item" separator=",">
+            (#{item.groupId,jdbcType=BIGINT}, #{item.modelId,jdbcType=BIGINT},
+             #{item.capacityPercent,jdbcType=INTEGER}, #{item.userConcurrencyLimit,jdbcType=BIGINT},
+             #{item.userQueueLimit,jdbcType=BIGINT}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        </foreach>
+    </insert>
+
+    <delete id="deleteByModelId">
+        DELETE FROM group_models
+        WHERE model_id = #{modelId,jdbcType=BIGINT}
+    </delete>
+
+    <delete id="deleteByGroupId">
+        DELETE FROM group_models
+        WHERE group_id = #{groupId,jdbcType=BIGINT}
+    </delete>
+</mapper>

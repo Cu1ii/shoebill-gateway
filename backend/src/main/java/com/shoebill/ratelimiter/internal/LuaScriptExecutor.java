@@ -19,7 +19,6 @@ final class LuaScriptExecutor {
     static final String RELEASE_AND_SETTLE = "release_and_settle.lua";
     static final String RENEW_LEASES = "renew_leases.lua";
     static final String RECORD_UPSTREAM_429 = "record_upstream_429.lua";
-    static final String QUOTA_CHECK_AND_INC = "quota_check_and_inc.lua";
 
     private static final List<String> SCRIPT_NAMES = List.of(
             ACQUIRE_OR_ENQUEUE,
@@ -27,8 +26,7 @@ final class LuaScriptExecutor {
             CANCEL_TICKET,
             RELEASE_AND_SETTLE,
             RENEW_LEASES,
-            RECORD_UPSTREAM_429,
-            QUOTA_CHECK_AND_INC
+            RECORD_UPSTREAM_429
     );
 
     private static final Logger log = LoggerFactory.getLogger(LuaScriptExecutor.class);

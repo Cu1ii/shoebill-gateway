@@ -21,17 +21,12 @@ public interface RateLimiterFacade {
 
     BigDecimal reportUpstream429(long modelId);
 
-    QuotaResult quota(QuotaCommand command);
-
     void shutdown(Duration timeout);
 
     default void registerFormalLease(LeaseHandle lease) {
     }
 
     default void unregisterFormalLease(String requestId) {
-    }
-
-    default void sendQuotaSyncMessage(String messageGroup, String jsonBody) throws ClientException {
     }
 
     default BigDecimal readCurrentDownscaleFactor(long modelId) {
