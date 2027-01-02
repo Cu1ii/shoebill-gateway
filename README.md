@@ -2,7 +2,7 @@
 
 Shoebill Gateway 是一款面向内部与多团队场景的 LLM 网关（MVP），提供限流、排队调度、美元花费计量与内置运维控制台能力。
 
-网关兼容 OpenAI `POST /v1/chat/completions` 接口，同时支持流式 SSE 与非流式响应。
+网关兼容 OpenAI `POST /v1/chat/completions` 接口（流式 SSE 与非流式响应），并支持 TypeSafe Jev `POST /v1/systemone` 非流式决策接口（按供应商 `upstreamProtocol` 双向隔离候选）。
 
 ## 核心特性
 
@@ -97,10 +97,19 @@ shoebill-gateway/
 | 生产排队 | `topic_ratelimit_wait` | LITE | `cg_ratelimiter_ratelimit_wait_enqueue` |
 | 生产配额同步 | `topic_user_quota` | FIFO | `cg_gateway_user_quota_sync` |
 | 验证排队 | `topic_ratelimit_verify` | LITE | `cg_verify_ratelimit_verify_enqueue` |
+| OAuth 凭证刷新 | `topic_credential_refresh` | DELAY | `cg_supplier_credential_refresh_refresh` |
+
+DELAY Topic 创建示例：
+
+```bash
+mqadmin updateTopic -n <namesrv> -c <cluster> -t topic_credential_refresh -a +message.type=DELAY
+```
 
 ### 3) 配置本地覆盖文件
 
-将 `backend/src/main/resources/application-local.properties.example` 复制为同目录下的 `application-local.properties`，并填写 MySQL、Redis 与 RocketMQ 凭据。
+将 `backend/src/main/resources/application-local.properties.example` 复制为同目录下的 `application-local.properties`，并填写 MySQL、Redis、RocketMQ 凭据，以及 Base64 编码的 32 字节凭证加密密钥 `shoebill.security.credential-encryption-key`（可通过 `openssl rand -base64 32` 生成）。
+
+本地 OAuth 联调时，可将 `shoebill.oauth.chatgpt.token-url` 指向 `mockupstream` 的 `http://127.0.0.1:4001/_mock/oauth/token`。
 
 该本地配置文件已在 `.git/info/exclude` 中做局部排除，不会提交入库。
 

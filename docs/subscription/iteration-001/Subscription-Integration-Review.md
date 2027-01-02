@@ -7,7 +7,7 @@
 | 议题 | 结论 | 状态 |
 | --- | --- | --- |
 | `SUB-001` | 六个核心领域通过公开接口协作；供应商维护资源池，推理请求支持两种调度范围，首 Token 后禁止切换。消费领域接收持久化用量事实并同步提交供应商结算，供应商封装 Redis 实时扣减和 MQ 异步落账。 | 已确认（后端已落地） |
-| [SUB-002](#sub-002) | `supplier` 定义单次调用的 `SupplierRequest`、`SupplierResponse`，用 COLA 扩展点适配厂商；`inference` 管理请求生命周期和客户端协议。账号与凭证 1:1，OAuth 通过单延时消息异步刷新。 | 架构已确认（待实施） |
+| [SUB-002](#sub-002) | `supplier` 定义单次调用的 `SupplierRequest`、`SupplierResponse`，用 COLA 扩展点适配厂商；`inference` 管理请求生命周期和客户端协议。账号与凭证 1:1，OAuth 通过单延时消息异步刷新。 | 已确认（后端已落地） |
 
 ## 评审方式
 
@@ -444,7 +444,7 @@ sequenceDiagram
 
 ## `SUB-002`：订阅账号接入、凭证刷新与单次上游调用
 
-**状态：架构已确认，待实施** · 2027-01-01 · [目标业务需求](../../MVP-PRD-v0.7.md)
+**状态：已确认（后端已落地）** · 2027-01-02 · [目标业务需求](../../MVP-PRD-v0.7.md)
 
 ### 1. 为什么调整 SUB-001
 
@@ -563,4 +563,15 @@ flowchart LR
 4. 模拟延时消息重复、乱序、不同凭证并行、同一凭证锁竞争及长期无流量的过期账号。补偿能恢复符合条件的账号，人工禁用或权益耗尽的账号不能重新入池。
 5. 用模拟上游验证错误分类、取消、费用未知和各次尝试用量；检查日志、消息、候选与事件不含认证材料。六个渠道分别完成真实环境验证后再记录接入结果。
 
-**待验证**：各渠道实际可用的授权入口和套餐适用范围、支持的协议参数、权益采集和计价口径；最低可调用有效期、延时档位、去重时限及临时故障重试参数。上述时间示例不是已生效的生产默认值。
+**待验证**：各渠道实际可用的授权入口和套餐适用范围、支持的协议参数、权益采集和计价口径。
+
+### 7. 后端落地默认值与部署说明（SUB-002）
+
+- **凭证加密**：`shoebill.security.credential-encryption-key`（Base64 编码的 32 字节密钥，AES-256-GCM，随机 12 字节 IV，存储格式 `v1:<base64(iv|ct)>`）。存量 SQL 迁移位于 `backend/src/main/resources/db/migration/V002__sub002_supplier_split.sql`，明文通过 `plain:` 前缀在启动期由 `CredentialPlaintextMigrator` 加密回写。
+- **OAuth 刷新默认值**：`refresh-lead-seconds=1800`、`refresh-safety-seconds=600`、`min-usable-seconds=120`、`delay-levels-seconds=0,10,30,60,120,300,600,1200,1800`、`dedup-extra-ttl-seconds=300`、`max-retry-count=3`、`retry-backoff-seconds=30`。
+- **RocketMQ DELAY Topic**（非顺序）：`topic_credential_refresh` / `tag_refresh` / `pg_credential_refresh` / `cg_supplier_credential_refresh_refresh`。预建命令：
+  ```bash
+  mqadmin updateTopic -n <namesrv> -c <cluster> -t topic_credential_refresh -a +message.type=DELAY
+  ```
+- **新增错误码**：`300004`（`OAUTH_EXCHANGE_FAILED`，HTTP 502）、`400007`（`CLIENT_PROTOCOL_UNSUPPORTED`，HTTP 400）、`400008`（`OAUTH_STATE_INVALID`，HTTP 400）、`400009`（`OAUTH_IDENTITY_MISMATCH`，HTTP 409）、`500003`（`NO_AVAILABLE_UPSTREAM`，HTTP 503）。
+- **新增客户端入口**：`POST /v1/systemone`（仅非流式，与 `/v1/chat/completions` 共用授权、限流、预算、调度与结算链路，按 `upstreamProtocol` 双向过滤候选）。
