@@ -106,6 +106,35 @@ public class MockUpstreamController {
         executor.shutdownNow();
     }
 
+    @PostMapping(value = "/_mock/oauth/token", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ResponseEntity<Map<String, Object>> mockOAuthToken(
+            @RequestBody(required = false) String formBody
+    ) {
+        String body = formBody == null ? "" : formBody;
+        if (body.contains("invalid_grant")) {
+            return ResponseEntity.status(401).body(Map.of(
+                    "error", "invalid_grant",
+                    "error_description", "Refresh token revoked"
+            ));
+        }
+        String accountId = "mock-chatgpt-acct-001";
+        String headerJson = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+        String payloadRaw = "{\"email\":\"mock-pro@example.com\",\"https://api.openai.com/auth\":{\"chatgpt_account_id\":\""
+                + accountId + "\"}}";
+        String payloadJson = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payloadRaw.getBytes(StandardCharsets.UTF_8));
+        String idToken = headerJson + "." + payloadJson + ".sig";
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        return ResponseEntity.ok(Map.of(
+                "access_token", "mock-access-" + suffix,
+                "refresh_token", "mock-refresh-" + suffix,
+                "id_token", idToken,
+                "token_type", "Bearer",
+                "expires_in", 3600
+        ));
+    }
+
     @PostMapping("/v1/systemone")
     public ResponseEntity<Map<String, Object>> mockSystemOne(@RequestBody(required = false) JsonNode body) {
         receivedTotal.incrementAndGet();

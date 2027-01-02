@@ -49,6 +49,18 @@ public final class TestFixtures {
                         "cg_consumption_user_quota_sync", true, 60L,
                         "topic_ratelimit_verify", "cg_verify_ratelimit_verify_enqueue"
                 ),
+                new ShoebillProperties.Oauth(
+                        new ShoebillProperties.Oauth.Chatgpt(
+                                "https://auth.openai.com/oauth/authorize",
+                                "https://auth.openai.com/oauth/token",
+                                "app_EMoamEEZ73f0CkXaXp7hrann",
+                                "http://localhost:1455/auth/callback",
+                                "openid profile email offline_access"
+                        ),
+                        1800L, 600L, 120L, "0,10,30,60,120,300,600,1200,1800", 300L, 3, 30L,
+                        "topic_credential_refresh", "tag_refresh",
+                        "pg_credential_refresh", "cg_supplier_credential_refresh_refresh"
+                ),
                 new ShoebillProperties.Grafana("", "")
         );
     }

@@ -83,6 +83,8 @@ class ModulithArchitectureTest {
                 ShoebillProperties.Scheduler.class,
                 ShoebillProperties.RecordWriter.class,
                 ShoebillProperties.Rocketmq.class,
+                ShoebillProperties.Oauth.class,
+                ShoebillProperties.Oauth.Chatgpt.class,
                 ShoebillProperties.Grafana.class
         );
         for (Class<?> clazz : targets) {

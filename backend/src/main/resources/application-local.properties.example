@@ -24,3 +24,5 @@ shoebill.supplier.account-429-default-cooldown-seconds=60
 shoebill.rocketmq.endpoints=127.0.0.1:8081
 shoebill.rocketmq.access-key=
 shoebill.rocketmq.secret-key=
+# 本地 OAuth 联调可指向 mockupstream: http://127.0.0.1:4001/_mock/oauth/token
+shoebill.oauth.chatgpt.token-url=https://auth.openai.com/oauth/token

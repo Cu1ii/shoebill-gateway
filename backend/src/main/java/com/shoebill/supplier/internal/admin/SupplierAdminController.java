@@ -13,6 +13,10 @@ import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderKeyCreateReq;
 import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderKeyDto;
 import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderUpdateReq;
 import com.shoebill.supplier.internal.admin.SupplierDtos.StatusUpdateReq;
+import com.shoebill.supplier.internal.admin.SupplierOAuthService.OAuthAuthorizeReq;
+import com.shoebill.supplier.internal.admin.SupplierOAuthService.OAuthAuthorizeResp;
+import com.shoebill.supplier.internal.admin.SupplierOAuthService.OAuthExchangeReq;
+import com.shoebill.supplier.internal.admin.SupplierOAuthService.OAuthExchangeResp;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -30,9 +34,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class SupplierAdminController {
 
     private final SupplierAdminService supplierAdminService;
+    private final SupplierOAuthService supplierOAuthService;
 
-    public SupplierAdminController(SupplierAdminService supplierAdminService) {
+    public SupplierAdminController(
+            SupplierAdminService supplierAdminService,
+            SupplierOAuthService supplierOAuthService
+    ) {
         this.supplierAdminService = supplierAdminService;
+        this.supplierOAuthService = supplierOAuthService;
     }
 
     @GetMapping("/providers")
@@ -127,5 +136,22 @@ public class SupplierAdminController {
             @RequestBody EntitlementUpsertReq req
     ) {
         return supplierAdminService.upsertEntitlement(id, req);
+    }
+
+    @PostMapping("/suppliers/{supplierCode}/oauth/authorize")
+    public OAuthAuthorizeResp startOAuthAuthorize(
+            @PathVariable("supplierCode") String supplierCode,
+            @RequestBody(required = false) OAuthAuthorizeReq req
+    ) {
+        String accountCode = req == null ? null : req.accountCode();
+        return supplierOAuthService.startAuthorize(supplierCode, accountCode, "admin");
+    }
+
+    @PostMapping("/suppliers/{supplierCode}/oauth/exchange")
+    public OAuthExchangeResp exchangeOAuth(
+            @PathVariable("supplierCode") String supplierCode,
+            @RequestBody OAuthExchangeReq req
+    ) {
+        return supplierOAuthService.exchangeAuthorization(supplierCode, req);
     }
 }

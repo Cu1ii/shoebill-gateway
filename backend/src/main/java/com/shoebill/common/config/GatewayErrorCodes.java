@@ -18,6 +18,7 @@ public final class GatewayErrorCodes {
     public static final String UPSTREAM_429 = "300001";
     public static final String UPSTREAM_ERROR = "300002";
     public static final String EXEC_TIMEOUT = "300003";
+    public static final String OAUTH_EXCHANGE_FAILED = "300004";
 
     public static final String ADMIN_INVALID_PARAM = "400001";
     public static final String CAPACITY_PERCENT_EXCEEDED = "400002";
@@ -26,6 +27,8 @@ public final class GatewayErrorCodes {
     public static final String DELETE_PROTECTED = "400005";
     public static final String CONFIG_LOCK_BUSY = "400006";
     public static final String CLIENT_PROTOCOL_UNSUPPORTED = "400007";
+    public static final String OAUTH_STATE_INVALID = "400008";
+    public static final String OAUTH_IDENTITY_MISMATCH = "400009";
 
     public static final String DEPENDENCY_UNAVAILABLE = "500001";
     public static final String INTERNAL_ERROR = "500002";

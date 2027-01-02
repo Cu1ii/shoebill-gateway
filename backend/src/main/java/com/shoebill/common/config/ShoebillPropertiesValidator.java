@@ -51,6 +51,7 @@ public class ShoebillPropertiesValidator implements SmartInitializingSingleton {
         validateRoutingAndSupplier(props.routing(), props.supplier(), props.events(), errors);
         validatePools(props.upstream(), props.scheduler(), props.recordWriter(), errors);
         validateRocketmq(props.rocketmq(), errors);
+        validateOauth(props.oauth(), errors);
 
         if (!errors.isEmpty()) {
             throw new IllegalStateException("Invalid shoebill configuration: " + String.join("; ", errors));
@@ -257,6 +258,30 @@ public class ShoebillPropertiesValidator implements SmartInitializingSingleton {
         }
         if (mq.idleUnsubscribeSeconds() < 10L) {
             errors.add("shoebill.rocketmq.idle-unsubscribe-seconds must be >= 10");
+        }
+    }
+
+    private void validateOauth(ShoebillProperties.Oauth oauth, List<String> errors) {
+        if (oauth == null) {
+            return;
+        }
+        if (oauth.refreshLeadSeconds() < 1L || oauth.refreshSafetySeconds() < 0L || oauth.minUsableSeconds() < 1L) {
+            errors.add("shoebill.oauth refresh threshold seconds invalid");
+        }
+        if (oauth.dedupExtraTtlSeconds() < 1L || oauth.maxRetryCount() < 0 || oauth.retryBackoffSeconds() < 1L) {
+            errors.add("shoebill.oauth retry/dedup settings invalid");
+        }
+        if (!"topic_credential_refresh".equals(oauth.refreshTopic())) {
+            errors.add("shoebill.oauth.refresh-topic must be topic_credential_refresh");
+        }
+        if (!"tag_refresh".equals(oauth.refreshTag())) {
+            errors.add("shoebill.oauth.refresh-tag must be tag_refresh");
+        }
+        if (!"pg_credential_refresh".equals(oauth.refreshProducerGroup())) {
+            errors.add("shoebill.oauth.refresh-producer-group must be pg_credential_refresh");
+        }
+        if (!"cg_supplier_credential_refresh_refresh".equals(oauth.refreshConsumerGroup())) {
+            errors.add("shoebill.oauth.refresh-consumer-group must be cg_supplier_credential_refresh_refresh");
         }
     }
 

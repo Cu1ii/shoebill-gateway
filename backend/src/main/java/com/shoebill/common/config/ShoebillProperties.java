@@ -18,6 +18,7 @@ public record ShoebillProperties(
         Scheduler scheduler,
         RecordWriter recordWriter,
         Rocketmq rocketmq,
+        Oauth oauth,
         Grafana grafana
 ) {
     public record Instance(
@@ -126,6 +127,29 @@ public record ShoebillProperties(
             @DefaultValue("topic_ratelimit_verify") String verifyTopic,
             @DefaultValue("cg_verify_ratelimit_verify_enqueue") String verifyConsumerGroup
     ) {}
+
+    public record Oauth(
+            Chatgpt chatgpt,
+            @DefaultValue("1800") long refreshLeadSeconds,
+            @DefaultValue("600") long refreshSafetySeconds,
+            @DefaultValue("120") long minUsableSeconds,
+            @DefaultValue("0,10,30,60,120,300,600,1200,1800") String delayLevelsSeconds,
+            @DefaultValue("300") long dedupExtraTtlSeconds,
+            @DefaultValue("3") int maxRetryCount,
+            @DefaultValue("30") long retryBackoffSeconds,
+            @DefaultValue("topic_credential_refresh") String refreshTopic,
+            @DefaultValue("tag_refresh") String refreshTag,
+            @DefaultValue("pg_credential_refresh") String refreshProducerGroup,
+            @DefaultValue("cg_supplier_credential_refresh_refresh") String refreshConsumerGroup
+    ) {
+        public record Chatgpt(
+                @DefaultValue("https://auth.openai.com/oauth/authorize") String authorizeUrl,
+                @DefaultValue("https://auth.openai.com/oauth/token") String tokenUrl,
+                @DefaultValue("app_EMoamEEZ73f0CkXaXp7hrann") String clientId,
+                @DefaultValue("http://localhost:1455/auth/callback") String redirectUri,
+                @DefaultValue("openid profile email offline_access") String scope
+        ) {}
+    }
 
     public record Grafana(
             @DefaultValue("") String embedUrl,
