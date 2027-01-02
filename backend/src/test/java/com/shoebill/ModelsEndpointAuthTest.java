@@ -32,6 +32,7 @@ import com.shoebill.resourcegroup.ResourceGroupApi;
 import com.shoebill.resourcegroup.UserGroupView;
 import com.shoebill.settings.SettingsApi;
 import com.shoebill.supplier.SupplierCatalogApi;
+import com.shoebill.supplier.SupplierInvocationApi;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierPoolApi;
 import com.shoebill.supplier.AuthType;
@@ -84,7 +85,8 @@ class ModelsEndpointAuthTest {
         InferenceRouter router = new InferenceRouter(
                 supplierCatalogApi, supplierPoolApi, resourceGroupApi, userQuotaApi, affinityStore);
         ChatAdmissionService admissionService = new ChatAdmissionService(
-                identityApi, resourceGroupApi, supplierCatalogApi, supplierPoolApi, userQuotaApi,
+                identityApi, resourceGroupApi, supplierCatalogApi, supplierPoolApi,
+                mock(SupplierInvocationApi.class), userQuotaApi,
                 router, affinityStore, mock(InferenceFinalizationService.class),
                 mock(RateLimiterFacade.class), new TokenEstimator(props), new PendingRequestRegistry(),
                 settingsApi, mock(ShoebillReporter.class), props, new ObjectMapper(),

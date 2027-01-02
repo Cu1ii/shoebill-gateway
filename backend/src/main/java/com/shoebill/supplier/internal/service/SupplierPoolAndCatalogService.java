@@ -12,17 +12,14 @@ import com.shoebill.supplier.SupplierPricing;
 import com.shoebill.supplier.UpstreamAccountCandidate;
 import com.shoebill.supplier.internal.service.SupplierBalanceService.BalanceOpResult;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.AccountRecord;
-import com.shoebill.supplier.internal.service.SupplierReadRepository.CredentialMaterial;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.CredentialMeta;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.ProviderRecord;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
 
@@ -34,7 +31,6 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
     private final SupplierReadRepository readRepository;
     private final SupplierHealthStore healthStore;
     private final SupplierBalanceService balanceService;
-    private final SupplierControlledHttpInvoker httpInvoker;
 
     private final ConcurrentHashMap<String, String> reservationScopes = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> reservationOwners = new ConcurrentHashMap<>();
@@ -42,13 +38,11 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
     public SupplierPoolAndCatalogService(
             SupplierReadRepository readRepository,
             SupplierHealthStore healthStore,
-            SupplierBalanceService balanceService,
-            SupplierControlledHttpInvoker httpInvoker
+            SupplierBalanceService balanceService
     ) {
         this.readRepository = readRepository;
         this.healthStore = healthStore;
         this.balanceService = balanceService;
-        this.httpInvoker = httpInvoker;
     }
 
     @Override
@@ -312,44 +306,5 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
             return false;
         }
         return accountCode.equals(reservationOwners.get(reservationId));
-    }
-
-    @Override
-    public CompletableFuture<HttpResponse<Void>> sendStream(
-            long modelId,
-            String accountCode,
-            String rawBodyJson,
-            HttpResponse.BodyHandler<Void> bodyHandler
-    ) {
-        SupplierModelView model = readRepository.findModelById(modelId).orElse(null);
-        AccountRecord account = readRepository.findAccountByCode(accountCode).orElse(null);
-        if (model == null || account == null) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Supplier model/account missing"));
-        }
-        ProviderRecord provider = readRepository.findProvider(model.providerId()).orElse(null);
-        CredentialMaterial credential = readRepository.findActiveCredential(accountCode).orElse(null);
-        if (provider == null || credential == null) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Supplier provider/credential missing"));
-        }
-        return httpInvoker.sendStream(provider, model, account, credential, rawBodyJson, bodyHandler);
-    }
-
-    @Override
-    public CompletableFuture<HttpResponse<String>> sendNonStream(
-            long modelId,
-            String accountCode,
-            String rawBodyJson
-    ) {
-        SupplierModelView model = readRepository.findModelById(modelId).orElse(null);
-        AccountRecord account = readRepository.findAccountByCode(accountCode).orElse(null);
-        if (model == null || account == null) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Supplier model/account missing"));
-        }
-        ProviderRecord provider = readRepository.findProvider(model.providerId()).orElse(null);
-        CredentialMaterial credential = readRepository.findActiveCredential(accountCode).orElse(null);
-        if (provider == null || credential == null) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Supplier provider/credential missing"));
-        }
-        return httpInvoker.sendNonStream(provider, model, account, credential, rawBodyJson);
     }
 }

@@ -26,6 +26,7 @@ import com.shoebill.resourcegroup.ResourceGroupApi;
 import com.shoebill.resourcegroup.UserGroupView;
 import com.shoebill.settings.SettingsApi;
 import com.shoebill.supplier.SupplierCatalogApi;
+import com.shoebill.supplier.SupplierInvocationApi;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierPoolApi;
 import java.math.BigDecimal;
@@ -56,6 +57,7 @@ public class ChatAdmissionService {
     private final ResourceGroupApi resourceGroupApi;
     private final SupplierCatalogApi supplierCatalogApi;
     private final SupplierPoolApi supplierPoolApi;
+    private final SupplierInvocationApi supplierInvocationApi;
     private final UserQuotaApi userQuotaApi;
     private final InferenceRouter router;
     private final InferenceAffinityStore affinityStore;
@@ -76,6 +78,7 @@ public class ChatAdmissionService {
             ResourceGroupApi resourceGroupApi,
             SupplierCatalogApi supplierCatalogApi,
             SupplierPoolApi supplierPoolApi,
+            SupplierInvocationApi supplierInvocationApi,
             UserQuotaApi userQuotaApi,
             InferenceRouter router,
             InferenceAffinityStore affinityStore,
@@ -95,6 +98,7 @@ public class ChatAdmissionService {
         this.resourceGroupApi = resourceGroupApi;
         this.supplierCatalogApi = supplierCatalogApi;
         this.supplierPoolApi = supplierPoolApi;
+        this.supplierInvocationApi = supplierInvocationApi;
         this.userQuotaApi = userQuotaApi;
         this.router = router;
         this.affinityStore = affinityStore;
@@ -286,6 +290,7 @@ public class ChatAdmissionService {
                 rateLimiterFacade,
                 pendingRequestRegistry,
                 supplierPoolApi,
+                supplierInvocationApi,
                 userQuotaApi,
                 router,
                 affinityStore,

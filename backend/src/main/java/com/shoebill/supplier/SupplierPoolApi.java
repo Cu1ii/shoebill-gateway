@@ -1,10 +1,8 @@
 package com.shoebill.supplier;
 
 import java.math.BigDecimal;
-import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 
 public interface SupplierPoolApi {
 
@@ -27,19 +25,4 @@ public interface SupplierPoolApi {
     void releaseResource(String reservationId, String accountCode, boolean confirmNoCost);
 
     boolean verifyReservationOwner(String reservationId, String accountCode);
-
-    @Deprecated
-    CompletableFuture<HttpResponse<Void>> sendStream(
-            long modelId,
-            String accountCode,
-            String rawBodyJson,
-            HttpResponse.BodyHandler<Void> bodyHandler
-    );
-
-    @Deprecated
-    CompletableFuture<HttpResponse<String>> sendNonStream(
-            long modelId,
-            String accountCode,
-            String rawBodyJson
-    );
 }

@@ -10,7 +10,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -26,7 +25,6 @@ import com.shoebill.consumption.UserQuotaCheckResult;
 import com.shoebill.consumption.UserQuotaReserveResult;
 import com.shoebill.identity.AuthenticatedPrincipal;
 import com.shoebill.inference.internal.service.ChatStreamSession;
-import com.shoebill.inference.internal.service.FirstTokenDetector;
 import com.shoebill.inference.internal.service.InferenceAffinityStore;
 import com.shoebill.inference.internal.service.InferenceFinalizationService;
 import com.shoebill.inference.internal.service.InferenceRouter;
@@ -35,7 +33,6 @@ import com.shoebill.inference.internal.service.PendingRequest;
 import com.shoebill.inference.internal.service.PendingRequest.LocalState;
 import com.shoebill.inference.internal.service.PendingRequestRegistry;
 import com.shoebill.inference.internal.service.TokenEstimator;
-import com.shoebill.inference.internal.service.UpstreamErrorClassifier;
 import com.shoebill.ratelimiter.AcquireCommand;
 import com.shoebill.ratelimiter.AcquireDecision;
 import com.shoebill.ratelimiter.LeaseHandle;
@@ -45,20 +42,30 @@ import com.shoebill.resourcegroup.GroupModelPolicyView;
 import com.shoebill.resourcegroup.ResourceGroupApi;
 import com.shoebill.settings.GatewaySettingsSnapshot;
 import com.shoebill.settings.SettingsApi;
-import com.shoebill.supplier.AuthType;
-import com.shoebill.supplier.BillingMode;
-import com.shoebill.supplier.UpstreamProtocol;
 import com.shoebill.supplier.AccountHealthStatus;
 import com.shoebill.supplier.AcquiredResourceHandle;
+import com.shoebill.supplier.AuthType;
+import com.shoebill.supplier.BillingMode;
 import com.shoebill.supplier.SupplierCatalogApi;
+import com.shoebill.supplier.SupplierInvocationApi;
+import com.shoebill.supplier.SupplierInvocationApi.SupplierInvocation;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierPoolApi;
-import com.shoebill.supplier.SupplierResourceFeedbackEvent;
+import com.shoebill.supplier.SupplierRequest;
+import com.shoebill.supplier.SupplierResponse;
+import com.shoebill.supplier.SupplierResponse.ErrorCategory;
+import com.shoebill.supplier.SupplierResponse.ImpactScope;
+import com.shoebill.supplier.SupplierResponse.Terminal;
+import com.shoebill.supplier.SupplierResponse.TerminalStatus;
+import com.shoebill.supplier.SupplierResponse.Usage;
 import com.shoebill.supplier.UpstreamAccountCandidate;
-import java.io.IOException;
+import com.shoebill.supplier.UpstreamProtocol;
+import com.shoebill.supplier.internal.extension.ExtensionModels.UpstreamParseState;
+import com.shoebill.supplier.internal.extension.OpenAiChatProtocolExt;
+import com.shoebill.supplier.internal.extension.SupplierErrorClassifier;
 import java.math.BigDecimal;
 import java.net.http.HttpHeaders;
-import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -68,8 +75,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,6 +90,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
     private SettingsApi settingsApi;
     private SupplierCatalogApi catalogApi;
     private SupplierPoolApi poolApi;
+    private SupplierInvocationApi invocationApi;
     private ResourceGroupApi groupApi;
     private UserQuotaApi userQuotaApi;
     private RateLimiterFacade rateLimiterFacade;
@@ -96,6 +104,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
         settingsApi = mock(SettingsApi.class);
         catalogApi = mock(SupplierCatalogApi.class);
         poolApi = mock(SupplierPoolApi.class);
+        invocationApi = mock(SupplierInvocationApi.class);
         groupApi = mock(ResourceGroupApi.class);
         userQuotaApi = mock(UserQuotaApi.class);
         rateLimiterFacade = mock(RateLimiterFacade.class);
@@ -128,7 +137,6 @@ class SubscriptionRoutingAndFailoverCoreTest {
         when(catalogApi.findBySupplierModelCode("sup_a/gpt-4o")).thenReturn(Optional.of(modelA));
         when(catalogApi.findByModelCode("gpt-4o")).thenReturn(List.of(modelA, modelB, modelC));
 
-        // Group 1 only authorized A and B — NEVER C!
         when(groupApi.getGroupModelPolicy(1L, 10L)).thenReturn(Optional.of(policy(1L, 10L, "gpt-4o")));
         when(groupApi.getGroupModelPolicy(1L, 11L)).thenReturn(Optional.of(policy(1L, 11L, "gpt-4o")));
         when(groupApi.getGroupModelPolicy(1L, 12L)).thenReturn(Optional.empty());
@@ -142,13 +150,11 @@ class SubscriptionRoutingAndFailoverCoreTest {
         when(userQuotaApi.precheck(anyLong(), any())).thenReturn(
                 new UserQuotaCheckResult(true, new BigDecimal("1.00"), null, false));
 
-        // 1. Explicit supplier/model: pool A is empty -> MUST return 503 NO_AVAILABLE_UPSTREAM, never jump to B!
         BizException ex = assertThrows(BizException.class, () ->
                 router.selectCandidate(101L, 1L, "sup_a/gpt-4o", "sid:1", 100L, 100L, Set.of(), false));
         assertEquals(GatewayErrorCodes.NO_AVAILABLE_UPSTREAM, ex.getCode());
         assertEquals(503, ex.getHttpStatus());
 
-        // 2. Auto model: A empty, C higher priority but unauthorized -> picks B!
         RoutedSelection autoSel = router.selectCandidate(
                 101L, 1L, "gpt-4o", "sid:1", 100L, 100L, Set.of(), false);
         assertEquals(InferenceRouter.SCOPE_AUTO, autoSel.schedulingScope());
@@ -158,31 +164,34 @@ class SubscriptionRoutingAndFailoverCoreTest {
     }
 
     @Test
-    void firstTokenDetectorAndErrorClassifierDistinguishFramesAnd429Scopes() throws Exception {
-        assertFalse(FirstTokenDetector.isFirstValidTokenChunk(mapper.readTree("{\"choices\":[{\"delta\":{}}]}")));
-        assertFalse(FirstTokenDetector.isFirstValidTokenChunk(mapper.readTree("{\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}")));
-        assertTrue(FirstTokenDetector.isFirstValidTokenChunk(mapper.readTree("{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}")));
-        assertTrue(FirstTokenDetector.isFirstValidTokenChunk(mapper.readTree("{\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}")));
-        assertTrue(FirstTokenDetector.isFirstValidTokenChunk(mapper.readTree("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0}]}}]}")));
+    void protocolExtAndErrorClassifierDistinguishFramesAnd429Scopes() {
+        OpenAiChatProtocolExt ext = new OpenAiChatProtocolExt(mapper);
+        UpstreamParseState state = new UpstreamParseState("att_1", 10L);
+        assertTrue(ext.parseStreamEvent("", "{\"choices\":[{\"delta\":{}}]}", state).isEmpty());
+        assertTrue(ext.parseStreamEvent("", "{\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}", state).isEmpty());
+        assertFalse(ext.parseStreamEvent("", "{\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}", state).isEmpty());
+        assertFalse(ext.parseStreamEvent("", "{\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}", state).isEmpty());
+        assertTrue(ext.parseStreamEvent("", "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0}]}}]}", state).isEmpty());
+        assertFalse(ext.parseStreamEvent("", "{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"get_weather\",\"arguments\":\"\"}}]}}]}", state).isEmpty());
 
-        var acct429 = UpstreamErrorClassifier.classifyHttp(
+        var acct429 = SupplierErrorClassifier.classifyHttp(
                 429,
                 HttpHeaders.of(Map.of("X-RateLimit-Scope", List.of("account"), "Retry-After", List.of("45")), (k, v) -> true),
                 "{\"error\":{\"code\":\"account_rate_limit\"}}"
         );
-        assertTrue(acct429.failoverAllowedPreFirstToken());
-        assertFalse(acct429.triggerModel429Downscale());
-        assertEquals(SupplierResourceFeedbackEvent.CAT_ACCOUNT_429, acct429.feedbackCategory());
-        assertEquals(45L, acct429.retryAfterSeconds());
+        assertTrue(acct429.failoverEligiblePreFirstOutput());
+        assertEquals(ErrorCategory.ACCOUNT_429, acct429.category());
+        assertEquals(ImpactScope.ACCOUNT, acct429.scope());
+        assertEquals(Duration.ofSeconds(45), acct429.retryAfter());
 
-        var model429 = UpstreamErrorClassifier.classifyHttp(
+        var model429 = SupplierErrorClassifier.classifyHttp(
                 429,
                 HttpHeaders.of(Map.of(), (k, v) -> true),
                 "{\"error\":{\"code\":\"rate_limit_exceeded\"}}"
         );
-        assertFalse(model429.failoverAllowedPreFirstToken());
-        assertTrue(model429.triggerModel429Downscale());
-        assertEquals(SupplierResourceFeedbackEvent.CAT_MODEL_OR_UNKNOWN_429, model429.feedbackCategory());
+        assertFalse(model429.failoverEligiblePreFirstOutput());
+        assertEquals(ErrorCategory.MODEL_429, model429.category());
+        assertEquals(ImpactScope.SUPPLIER, model429.scope());
     }
 
     @Test
@@ -192,15 +201,11 @@ class SubscriptionRoutingAndFailoverCoreTest {
         UpstreamAccountCandidate acc1 = account(101L, "acc_1", 1L, "sup_a");
         UpstreamAccountCandidate acc2 = account(102L, "acc_2", 1L, "sup_a");
 
-        // Even if global pool still returns acc_1 on second query (simulating async feedback propagation delay),
-        // router receives excludedAccountCodes containing acc_1 and picks acc_2!
         when(catalogApi.findByModelCode("gpt-4o")).thenReturn(List.of(modelA));
         when(groupApi.getGroupModelPolicy(1L, 10L)).thenReturn(Optional.of(gmA));
         when(poolApi.getCandidates(eq(10L), any())).thenAnswer(inv -> {
             Set<String> excl = inv.getArgument(1);
-            return List.of(acc1, acc2).stream()
-                    .filter(a -> !excl.contains(a.accountCode()))
-                    .toList();
+            return List.of(acc1, acc2).stream().filter(a -> !excl.contains(a.accountCode())).toList();
         });
         when(poolApi.estimateUserCostUsd(anyLong(), anyLong(), anyLong())).thenReturn(new BigDecimal("0.01"));
         when(userQuotaApi.precheck(anyLong(), any())).thenReturn(
@@ -219,22 +224,31 @@ class SubscriptionRoutingAndFailoverCoreTest {
                     new LeaseHandle(cmd.requestId(), 1001L, 1L, 10L, cmd.estTokens(), 0L));
         });
 
-        // Attempt 1 (acc_1): HTTP 429 account_rate_limit; Attempt 2 (acc_2): HTTP 200 success!
-        @SuppressWarnings("unchecked")
-        HttpResponse<String> resp429 = mock(HttpResponse.class);
-        when(resp429.statusCode()).thenReturn(429);
-        when(resp429.headers()).thenReturn(HttpHeaders.of(Map.of("X-RateLimit-Scope", List.of("account")), (k, v) -> true));
-        when(resp429.body()).thenReturn("{\"error\":{\"code\":\"account_rate_limit\"}}");
-
-        @SuppressWarnings("unchecked")
-        HttpResponse<String> resp200 = mock(HttpResponse.class);
-        when(resp200.statusCode()).thenReturn(200);
-        when(resp200.body()).thenReturn("{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"hello\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}");
-
-        when(poolApi.sendNonStream(eq(10L), eq("acc_1"), anyString()))
-                .thenReturn(CompletableFuture.completedFuture(resp429));
-        when(poolApi.sendNonStream(eq(10L), eq("acc_2"), anyString()))
-                .thenReturn(CompletableFuture.completedFuture(resp200));
+        when(invocationApi.invoke(any(SupplierRequest.class), any())).thenAnswer(inv -> {
+            SupplierRequest req = inv.getArgument(0);
+            Consumer<SupplierResponse> sink = inv.getArgument(1);
+            CompletableFuture<Terminal> done = new CompletableFuture<>();
+            executor.execute(() -> {
+                if ("acc_1".equals(req.accountCode())) {
+                    Terminal t = new Terminal(req.attemptId(), TerminalStatus.FAILED, null, true, false,
+                            ErrorCategory.ACCOUNT_429, ImpactScope.ACCOUNT, Duration.ofSeconds(30), 429, null, "rate limit");
+                    sink.accept(new SupplierResponse.Started(req.attemptId()));
+                    sink.accept(t);
+                    done.complete(t);
+                } else {
+                    Usage u = new Usage(req.attemptId(), 10L, 0L, 5L, 0L, true);
+                    Terminal t = new Terminal(req.attemptId(), TerminalStatus.COMPLETED, u, true, true,
+                            ErrorCategory.NONE, ImpactScope.REQUEST, null, 200, "stop", null);
+                    sink.accept(new SupplierResponse.Started(req.attemptId()));
+                    sink.accept(new SupplierResponse.FirstValidOutput(req.attemptId()));
+                    sink.accept(new SupplierResponse.TextDelta(req.attemptId(), "hello"));
+                    sink.accept(u);
+                    sink.accept(t);
+                    done.complete(t);
+                }
+            });
+            return noopInvocation(done);
+        });
 
         InferenceAffinityStore affinity = new InferenceAffinityStore(settingsApi);
         InferenceRouter router = new InferenceRouter(catalogApi, poolApi, groupApi, userQuotaApi, affinity);
@@ -252,7 +266,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
                 new AuthenticatedPrincipal(201L, "key_201", "sb-sk", "active", 1001L, "usr_1", "alice", "active"),
                 "gpt-4o", "sid:1", null, mapper.readTree("{\"model\":\"gpt-4o\"}"), "{\"model\":\"gpt-4o\"}",
                 false, false, 0L, "none", pr,
-                rateLimiterFacade, registry, poolApi, userQuotaApi, router, affinity,
+                rateLimiterFacade, registry, poolApi, invocationApi, userQuotaApi, router, affinity,
                 finalizationService, new TokenEstimator(props), settingsApi, reporter, props, mapper,
                 executor, executor, scheduler, null, deferred
         );
@@ -268,9 +282,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
         ResponseEntity<Object> entity = (ResponseEntity<Object>) deferred.getResult();
         assertEquals(200, entity.getStatusCode().value());
 
-        // Account-level 429 MUST NOT trigger model-level downscale
         verify(rateLimiterFacade, never()).reportUpstream429(anyLong());
-        // Finalization recorded 2 attempts: acc_1 failed pre-first-token, acc_2 succeeded
         verify(finalizationService, times(1)).finalizeAndPublish(argThat(p ->
                 p.success() && p.attempts().size() == 2
                         && "acc_1".equals(p.attempts().get(0).accountCode())
@@ -292,26 +304,21 @@ class SubscriptionRoutingAndFailoverCoreTest {
                         10L, "gpt-4o", 101L, "acc_1", "acc_1", "sup_a", true, BigDecimal.ONE, BigDecimal.ONE));
 
         AtomicInteger upstreamCalls = new AtomicInteger(0);
-        when(poolApi.sendStream(eq(10L), eq("acc_1"), anyString(), any())).thenAnswer(inv -> {
+        when(invocationApi.invoke(any(SupplierRequest.class), any())).thenAnswer(inv -> {
             upstreamCalls.incrementAndGet();
-            HttpResponse.BodyHandler<Void> handler = inv.getArgument(3);
-            HttpResponse.ResponseInfo info = mock(HttpResponse.ResponseInfo.class);
-            when(info.statusCode()).thenReturn(200);
-            when(info.headers()).thenReturn(HttpHeaders.of(Map.of(), (k, v) -> true));
-            var bodySub = handler.apply(info);
-            // Deliver first valid reasoning_content token then abort transport!
-            var sub = new java.util.concurrent.Flow.Subscription() {
-                @Override public void request(long n) {}
-                @Override public void cancel() {}
-            };
-            bodySub.onSubscribe(sub);
+            SupplierRequest req = inv.getArgument(0);
+            Consumer<SupplierResponse> sink = inv.getArgument(1);
+            CompletableFuture<Terminal> done = new CompletableFuture<>();
             executor.execute(() -> {
-                String chunk = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"first\"}}]}\n";
-                bodySub.onNext(List.of(java.nio.ByteBuffer.wrap(chunk.getBytes())));
-                bodySub.onNext(List.of(java.nio.ByteBuffer.wrap("\n".getBytes())));
-                bodySub.onError(new IOException("Connection reset after first reasoning token"));
+                sink.accept(new SupplierResponse.Started(req.attemptId()));
+                sink.accept(new SupplierResponse.FirstValidOutput(req.attemptId()));
+                sink.accept(new SupplierResponse.ReasoningDelta(req.attemptId(), "first"));
+                Terminal t = new Terminal(req.attemptId(), TerminalStatus.FAILED, null, true, true,
+                        ErrorCategory.TRANSPORT_ERROR, ImpactScope.ACCOUNT, null, 0, null, "Connection reset");
+                sink.accept(t);
+                done.complete(t);
             });
-            return CompletableFuture.completedFuture(mock(HttpResponse.class));
+            return noopInvocation(done);
         });
 
         InferenceAffinityStore affinity = new InferenceAffinityStore(settingsApi);
@@ -330,7 +337,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
                 "gpt-4o", "sid:1", null, mapper.readTree("{\"model\":\"gpt-4o\",\"stream\":true}"),
                 "{\"model\":\"gpt-4o\",\"stream\":true}",
                 true, false, 0L, "none", pr,
-                rateLimiterFacade, registry, poolApi, userQuotaApi, router, affinity,
+                rateLimiterFacade, registry, poolApi, invocationApi, userQuotaApi, router, affinity,
                 finalizationService, new TokenEstimator(props), settingsApi, reporter, props, mapper,
                 executor, executor, scheduler, new SseEmitter(5_000L), null
         );
@@ -346,7 +353,89 @@ class SubscriptionRoutingAndFailoverCoreTest {
         verify(finalizationService, times(1)).finalizeAndPublish(argThat(p ->
                 !p.success() && p.attempts().size() == 1
                         && p.attempts().get(0).firstTokenReceived()
+                        && !p.attempts().get(0).feeKnown()
                         && "FAILED_POST_FIRST_TOKEN".equals(p.attempts().get(0).status())));
+    }
+
+    @Test
+    void nonStreamAbortAfterFirstValidOutputNeverFailsOver() throws Exception {
+        SupplierModelView modelA = model(10L, "sup_a/gpt-4o", "gpt-4o", 1L, "sup_a", 100);
+        GroupModelPolicyView gmA = policy(1L, 10L, "gpt-4o");
+        UpstreamAccountCandidate acc1 = account(101L, "acc_1", 1L, "sup_a");
+        UpstreamAccountCandidate acc2 = account(102L, "acc_2", 1L, "sup_a");
+
+        when(catalogApi.findByModelCode("gpt-4o")).thenReturn(List.of(modelA));
+        when(groupApi.getGroupModelPolicy(1L, 10L)).thenReturn(Optional.of(gmA));
+        when(poolApi.getCandidates(eq(10L), any())).thenReturn(List.of(acc2));
+        when(userQuotaApi.reserve(anyLong(), anyString(), any())).thenReturn(
+                new UserQuotaReserveResult(true, "ures_ns", BigDecimal.ONE, null, LocalDateTime.now(), false));
+        when(poolApi.acquireResource(anyLong(), anyString(), anyString(), anyLong(), anyLong())).thenReturn(
+                new AcquiredResourceHandle(true, null, "sres_ns", 1L, "sup_a", BillingMode.PAY_AS_YOU_GO,
+                        10L, "gpt-4o", 101L, "acc_1", "acc_1", "sup_a", true, BigDecimal.ONE, BigDecimal.ONE));
+
+        AtomicInteger upstreamCalls = new AtomicInteger(0);
+        when(invocationApi.invoke(any(SupplierRequest.class), any())).thenAnswer(inv -> {
+            upstreamCalls.incrementAndGet();
+            SupplierRequest req = inv.getArgument(0);
+            Consumer<SupplierResponse> sink = inv.getArgument(1);
+            CompletableFuture<Terminal> done = new CompletableFuture<>();
+            executor.execute(() -> {
+                sink.accept(new SupplierResponse.Started(req.attemptId()));
+                sink.accept(new SupplierResponse.FirstValidOutput(req.attemptId()));
+                sink.accept(new SupplierResponse.TextDelta(req.attemptId(), "partial"));
+                Terminal t = new Terminal(req.attemptId(), TerminalStatus.FAILED, null, true, true,
+                        ErrorCategory.TRANSPORT_ERROR, ImpactScope.ACCOUNT, null, 0, null, "Disconnected mid-aggregation");
+                sink.accept(t);
+                done.complete(t);
+            });
+            return noopInvocation(done);
+        });
+
+        InferenceAffinityStore affinity = new InferenceAffinityStore(settingsApi);
+        InferenceRouter router = new InferenceRouter(catalogApi, poolApi, groupApi, userQuotaApi, affinity);
+        PendingRequestRegistry registry = new PendingRequestRegistry();
+        RoutedSelection sel1 = new RoutedSelection(InferenceRouter.SCOPE_AUTO, modelA, gmA, acc1, 10L, 100L, 110L);
+        LeaseHandle lease1 = new LeaseHandle("req-ns-1", 1001L, 1L, 10L, 110L, 0L);
+        PendingRequest pr = new PendingRequest("req-ns-1", "q_1_10_1001", lease1, sel1,
+                System.currentTimeMillis(), System.currentTimeMillis() + 60_000L, LocalState.RUNNING);
+        registry.register(pr);
+
+        DeferredResult<ResponseEntity<Object>> deferred = new DeferredResult<>(5_000L);
+        ShoebillProperties props = TestFixtures.defaultProperties();
+        ChatStreamSession session = new ChatStreamSession(
+                "req-ns-1",
+                new AuthenticatedPrincipal(201L, "key_201", "sb-sk", "active", 1001L, "usr_1", "alice", "active"),
+                "gpt-4o", "sid:1", null, mapper.readTree("{\"model\":\"gpt-4o\"}"), "{\"model\":\"gpt-4o\"}",
+                false, false, 0L, "none", pr,
+                rateLimiterFacade, registry, poolApi, invocationApi, userQuotaApi, router, affinity,
+                finalizationService, new TokenEstimator(props), settingsApi, reporter, props, mapper,
+                executor, executor, scheduler, null, deferred
+        );
+        pr.attachSession(session);
+        session.startInitialAttempt();
+
+        long waitEnd = System.currentTimeMillis() + 5_000L;
+        while (deferred.getResult() == null && System.currentTimeMillis() < waitEnd) {
+            Thread.sleep(20L);
+        }
+        assertNotNull(deferred.getResult());
+        assertEquals(1, upstreamCalls.get(), "Non-stream aggregation failure after FirstValidOutput must NEVER retry!");
+        verify(finalizationService, times(1)).finalizeAndPublish(argThat(p ->
+                !p.success() && p.attempts().size() == 1
+                        && p.attempts().get(0).firstTokenReceived()
+                        && "FAILED_POST_FIRST_TOKEN".equals(p.attempts().get(0).status())));
+    }
+
+    private static SupplierInvocation noopInvocation(CompletableFuture<Terminal> done) {
+        return new SupplierInvocation() {
+            @Override
+            public void cancel() {}
+
+            @Override
+            public CompletableFuture<Terminal> done() {
+                return done;
+            }
+        };
     }
 
     private static SupplierModelView model(long id, String smCode, String mCode, long provId, String supCode, int prio) {

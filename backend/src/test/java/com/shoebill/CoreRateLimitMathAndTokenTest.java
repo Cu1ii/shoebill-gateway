@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shoebill.consumption.PricingCalculator;
-import com.shoebill.inference.internal.service.SseLineSubscriber;
+import com.shoebill.supplier.internal.extension.SupplierSseLineSubscriber;
 import com.shoebill.inference.internal.service.TokenEstimator;
 import com.shoebill.inference.internal.service.TokenUsageParser;
 import com.shoebill.inference.internal.service.TokenUsageParser.ParsedUsage;
@@ -61,14 +61,14 @@ class CoreRateLimitMathAndTokenTest {
         List<String> errorBodies = new ArrayList<>();
         AtomicInteger completes = new AtomicInteger(0);
 
-        SseLineSubscriber okSub = new SseLineSubscriber(new SseLineSubscriber.StreamEventSink() {
+        SupplierSseLineSubscriber okSub = new SupplierSseLineSubscriber(new SupplierSseLineSubscriber.StreamEventSink() {
             @Override
             public void onUpstreamHttpError(int statusCode, HttpHeaders headers, String errorBody) {
                 errorStatus.set(statusCode);
             }
 
             @Override
-            public void onUpstreamSseData(String payload) {
+            public void onUpstreamSseEvent(String eventName, String payload) {
                 events.add(payload);
             }
 
@@ -97,7 +97,7 @@ class CoreRateLimitMathAndTokenTest {
         assertEquals(1, completes.get());
 
         List<String> blockedEvents = new ArrayList<>();
-        SseLineSubscriber errSub = new SseLineSubscriber(new SseLineSubscriber.StreamEventSink() {
+        SupplierSseLineSubscriber errSub = new SupplierSseLineSubscriber(new SupplierSseLineSubscriber.StreamEventSink() {
             @Override
             public void onUpstreamHttpError(int statusCode, HttpHeaders headers, String errorBody) {
                 errorStatus.set(statusCode);
@@ -105,7 +105,7 @@ class CoreRateLimitMathAndTokenTest {
             }
 
             @Override
-            public void onUpstreamSseData(String payload) {
+            public void onUpstreamSseEvent(String eventName, String payload) {
                 blockedEvents.add(payload);
             }
 

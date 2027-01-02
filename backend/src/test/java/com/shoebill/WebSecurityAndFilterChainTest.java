@@ -38,6 +38,7 @@ import com.shoebill.resourcegroup.ResourceGroupApi;
 import com.shoebill.resourcegroup.UserGroupView;
 import com.shoebill.settings.SettingsApi;
 import com.shoebill.supplier.SupplierCatalogApi;
+import com.shoebill.supplier.SupplierInvocationApi;
 import com.shoebill.supplier.SupplierPoolApi;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
@@ -111,7 +112,7 @@ class WebSecurityAndFilterChainTest {
                 supplierCatalogApi, supplierPoolApi, resourceGroupApi, userQuotaApi, affinityStore);
         ChatAdmissionService admissionService = new ChatAdmissionService(
                 identityApi, resourceGroupApi, supplierCatalogApi, supplierPoolApi,
-                userQuotaApi, router, affinityStore, finalizationService,
+                mock(SupplierInvocationApi.class), userQuotaApi, router, affinityStore, finalizationService,
                 rateLimiterFacade, new TokenEstimator(props), new PendingRequestRegistry(),
                 settingsApi, reporter, props, objectMapper, executor, executor, scheduler
         );
