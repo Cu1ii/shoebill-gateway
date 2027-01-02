@@ -14,6 +14,7 @@ import com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow;
 import com.shoebill.supplier.internal.mapper.entity.ProviderRow;
 import com.shoebill.supplier.internal.mapper.entity.UpstreamCredentialRow;
 import com.shoebill.supplier.internal.mapper.entity.UpstreamEntitlementWindowRow;
+import com.shoebill.supplier.internal.refresh.CredentialRefreshService;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.slf4j.Logger;
@@ -33,6 +34,7 @@ public class SupplierPoolMaintenanceTask {
     private final UpstreamEntitlementWindowMapper entitlementMapper;
     private final SupplierHealthStore healthStore;
     private final SupplierBalanceService balanceService;
+    private final CredentialRefreshService credentialRefreshService;
     private final SettingsApi settingsApi;
     private final List<UpstreamEntitlementSyncAdapter> entitlementAdapters;
 
@@ -44,6 +46,7 @@ public class SupplierPoolMaintenanceTask {
             UpstreamEntitlementWindowMapper entitlementMapper,
             SupplierHealthStore healthStore,
             SupplierBalanceService balanceService,
+            CredentialRefreshService credentialRefreshService,
             SettingsApi settingsApi,
             List<UpstreamEntitlementSyncAdapter> entitlementAdapters
     ) {
@@ -54,6 +57,7 @@ public class SupplierPoolMaintenanceTask {
         this.entitlementMapper = entitlementMapper;
         this.healthStore = healthStore;
         this.balanceService = balanceService;
+        this.credentialRefreshService = credentialRefreshService;
         this.settingsApi = settingsApi;
         this.entitlementAdapters = entitlementAdapters == null ? List.of() : entitlementAdapters;
     }
@@ -65,6 +69,7 @@ public class SupplierPoolMaintenanceTask {
             List<ProviderRow> providers = providerMapper.selectAll();
             balanceService.reconcileBalances(providers);
             probeAndRecoverAccounts();
+            credentialRefreshService.runCompensationScan();
         } catch (Exception ex) {
             log.warn("Supplier pool maintenance tick encountered error: {}", ex.getMessage());
         }

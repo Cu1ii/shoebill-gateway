@@ -17,6 +17,8 @@ import com.shoebill.supplier.internal.admin.SupplierOAuthService.OAuthAuthorizeR
 import com.shoebill.supplier.internal.admin.SupplierOAuthService.OAuthAuthorizeResp;
 import com.shoebill.supplier.internal.admin.SupplierOAuthService.OAuthExchangeReq;
 import com.shoebill.supplier.internal.admin.SupplierOAuthService.OAuthExchangeResp;
+import com.shoebill.supplier.internal.refresh.CredentialRefreshService;
+import com.shoebill.supplier.internal.refresh.CredentialRefreshService.ManualRefreshResp;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -35,13 +37,16 @@ public class SupplierAdminController {
 
     private final SupplierAdminService supplierAdminService;
     private final SupplierOAuthService supplierOAuthService;
+    private final CredentialRefreshService credentialRefreshService;
 
     public SupplierAdminController(
             SupplierAdminService supplierAdminService,
-            SupplierOAuthService supplierOAuthService
+            SupplierOAuthService supplierOAuthService,
+            CredentialRefreshService credentialRefreshService
     ) {
         this.supplierAdminService = supplierAdminService;
         this.supplierOAuthService = supplierOAuthService;
+        this.credentialRefreshService = credentialRefreshService;
     }
 
     @GetMapping("/providers")
@@ -153,5 +158,12 @@ public class SupplierAdminController {
             @RequestBody OAuthExchangeReq req
     ) {
         return supplierOAuthService.exchangeAuthorization(supplierCode, req);
+    }
+
+    @PostMapping("/accounts/{accountCode}/credential/refresh")
+    public ManualRefreshResp triggerManualCredentialRefresh(
+            @PathVariable("accountCode") String accountCode
+    ) {
+        return credentialRefreshService.triggerManualRefresh(accountCode, "admin");
     }
 }
