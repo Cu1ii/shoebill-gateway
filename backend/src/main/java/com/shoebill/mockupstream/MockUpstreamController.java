@@ -106,6 +106,35 @@ public class MockUpstreamController {
         executor.shutdownNow();
     }
 
+    @PostMapping({"/v1/responses", "/backend-api/codex/responses"})
+    public ResponseEntity<SseEmitter> mockResponses(
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "chatgpt-account-id", required = false) String chatgptAccountId) {
+        receivedTotal.incrementAndGet();
+        http200Started.incrementAndGet();
+        String model = body != null ? body.path("model").asText("mock-responses") : "mock-responses";
+        SseEmitter emitter = new SseEmitter(0L);
+        executor.schedule(() -> {
+            try {
+                emitter.send(SseEmitter.event().name("response.reasoning_summary_text.delta")
+                        .data("{\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"thinking \"}"));
+                emitter.send(SseEmitter.event().name("response.output_text.delta")
+                        .data("{\"type\":\"response.output_text.delta\",\"delta\":\"hello from " + model + "\"}"));
+                emitter.send(SseEmitter.event().name("response.completed")
+                        .data("{\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":12,\"input_tokens_details\":{\"cached_tokens\":4},\"output_tokens\":6,\"output_tokens_details\":{\"reasoning_tokens\":2}}}}"));
+                emitter.complete();
+                completedGeneration.incrementAndGet();
+            } catch (Exception ex) {
+                emitter.completeWithError(ex);
+            }
+        }, 5L, TimeUnit.MILLISECONDS);
+        return ResponseEntity.ok()
+                .contentType(MediaType.TEXT_EVENT_STREAM)
+                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+                .body(emitter);
+    }
+
     @PostMapping("/v1/chat/completions")
     public ResponseEntity<ResponseBodyEmitter> chatCompletions(
             @RequestBody(required = false) JsonNode body,
