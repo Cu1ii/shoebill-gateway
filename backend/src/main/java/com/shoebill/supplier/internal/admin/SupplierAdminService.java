@@ -38,7 +38,8 @@ import com.shoebill.supplier.internal.mapper.entity.UpstreamEntitlementWindowRow
 import com.shoebill.supplier.internal.service.SupplierBalanceService;
 import com.shoebill.supplier.internal.service.SupplierBalanceService.BalanceSnapshot;
 import com.shoebill.supplier.internal.service.SupplierHealthStore;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore;
+import com.shoebill.supplier.internal.service.SupplierReadRepository;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.ProviderRecord;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -60,9 +61,9 @@ public class SupplierAdminService {
     private final ModelMapper modelMapper;
     private final SupplierBalanceLedgerMapper ledgerMapper;
     private final UpstreamEntitlementWindowMapper entitlementMapper;
-    private final SupplierSnapshotStore snapshotStore;
     private final SupplierHealthStore healthStore;
     private final SupplierBalanceService balanceService;
+    private final SupplierReadRepository readRepository;
 
     public SupplierAdminService(
             ProviderMapper providerMapper,
@@ -72,7 +73,7 @@ public class SupplierAdminService {
             ModelMapper modelMapper,
             SupplierBalanceLedgerMapper ledgerMapper,
             UpstreamEntitlementWindowMapper entitlementMapper,
-            SupplierSnapshotStore snapshotStore,
+            SupplierReadRepository readRepository,
             SupplierHealthStore healthStore,
             SupplierBalanceService balanceService
     ) {
@@ -83,7 +84,7 @@ public class SupplierAdminService {
         this.modelMapper = modelMapper;
         this.ledgerMapper = ledgerMapper;
         this.entitlementMapper = entitlementMapper;
-        this.snapshotStore = snapshotStore;
+        this.readRepository = readRepository;
         this.healthStore = healthStore;
         this.balanceService = balanceService;
     }
@@ -144,7 +145,6 @@ public class SupplierAdminService {
         if (initBal != null) {
             balanceService.setBalance(row.getId(), scopeCode, initBal);
         }
-        snapshotStore.publishReload("providers", row.getId());
         ProviderRow saved = providerMapper.selectById(row.getId());
         return toProviderDto(saved == null ? row : saved, List.of());
     }
@@ -193,7 +193,6 @@ public class SupplierAdminService {
             existing.setBalanceScopeCode(req.balanceScopeCode().trim());
         }
         providerMapper.updateById(existing);
-        snapshotStore.publishReload("providers", id);
         List<ProviderKeyDto> keys = providerKeyMapper.selectByProviderId(id).stream()
                 .map(this::toProviderKeyDto)
                 .toList();
@@ -212,7 +211,6 @@ public class SupplierAdminService {
         }
         providerKeyMapper.deleteByProviderId(id);
         providerMapper.deleteById(id);
-        snapshotStore.publishReload("providers", id);
     }
 
     public ProviderKeyDto addProviderKey(long providerId, ProviderKeyCreateReq req) {
@@ -261,7 +259,6 @@ public class SupplierAdminService {
         cred.setDeleted(0);
         credentialMapper.insert(cred);
 
-        snapshotStore.publishReload("provider_keys", row.getId());
         ProviderKeyRow saved = providerKeyMapper.selectById(row.getId());
         return toProviderKeyDto(saved == null ? row : saved);
     }
@@ -297,7 +294,6 @@ public class SupplierAdminService {
             healthStore.markAccountHealth(existing.getId(), existing.getAccountCode(),
                     hs, null, 0, System.currentTimeMillis());
         }
-        snapshotStore.publishReload("provider_keys", keyId);
         return toProviderKeyDto(providerKeyMapper.selectById(keyId));
     }
 
@@ -308,7 +304,6 @@ public class SupplierAdminService {
         }
         credentialMapper.softDeleteByAccountCode(existing.getAccountCode());
         providerKeyMapper.softDeleteById(keyId);
-        snapshotStore.publishReload("provider_keys", keyId);
     }
 
     public List<ModelConfigDto> listModels() {
@@ -352,7 +347,6 @@ public class SupplierAdminService {
         row.setOutputPricePerMillion(outPrice);
         row.setStatus(req.status());
         modelMapper.insert(row);
-        snapshotStore.publishReload("models", row.getId());
         return toModelDto(modelMapper.selectById(row.getId()), provider);
     }
 
@@ -392,7 +386,6 @@ public class SupplierAdminService {
         existing.setOutputPricePerMillion(outPrice);
         existing.setStatus(req.status());
         modelMapper.updateById(existing);
-        snapshotStore.publishReload("models", id);
         return toModelDto(modelMapper.selectById(id), provider);
     }
 
@@ -401,8 +394,8 @@ public class SupplierAdminService {
         if (row == null) {
             throw new BizException(404, GatewayErrorCodes.TARGET_NOT_FOUND, "供应商不存在");
         }
-        var snap = snapshotStore.get().provider(providerId).orElse(null);
-        BalanceSnapshot bal = balanceService.readRedisBalanceSnapshot(snap);
+        ProviderRecord rec = readRepository.findProvider(providerId).orElse(null);
+        BalanceSnapshot bal = balanceService.readRedisBalanceSnapshot(rec);
         BigDecimal avail = bal.balanceUsd() == null
                 ? null
                 : bal.balanceUsd().subtract(bal.reservedUsd()).max(ZERO_USD);
@@ -452,7 +445,6 @@ public class SupplierAdminService {
             }
             default -> throw invalid("仅支持 topup 或 set");
         }
-        snapshotStore.publishReload("provider_balance", providerId);
         return getBalance(providerId);
     }
 
@@ -502,7 +494,6 @@ public class SupplierAdminService {
             healthStore.markAccountHealth(account.getId(), account.getAccountCode(),
                     AccountHealthStatus.QUOTA_EXHAUSTED, row.getResetTime(), 0, System.currentTimeMillis());
         }
-        snapshotStore.publishReload("entitlements", accountId);
         return listEntitlements(accountId);
     }
 

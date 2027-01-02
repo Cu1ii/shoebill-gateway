@@ -1,29 +1,29 @@
 package com.shoebill.supplier.internal.service;
 
+import com.shoebill.supplier.BillingMode;
 import com.shoebill.supplier.SupplierSettlementApi;
 import com.shoebill.supplier.SupplierSettlementCommand;
 import com.shoebill.supplier.SupplierSettlementResult;
-import com.shoebill.supplier.BillingMode;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore.ProviderInternal;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.ProviderRecord;
 import org.springframework.stereotype.Service;
 
 @Service
 public class SupplierSettlementService implements SupplierSettlementApi {
 
-    private final SupplierSnapshotStore snapshotStore;
+    private final SupplierReadRepository readRepository;
     private final SupplierBalanceService balanceService;
 
     public SupplierSettlementService(
-            SupplierSnapshotStore snapshotStore,
+            SupplierReadRepository readRepository,
             SupplierBalanceService balanceService
     ) {
-        this.snapshotStore = snapshotStore;
+        this.readRepository = readRepository;
         this.balanceService = balanceService;
     }
 
     @Override
     public SupplierSettlementResult settle(SupplierSettlementCommand command) {
-        ProviderInternal provider = snapshotStore.get().provider(command.supplierId()).orElse(null);
+        ProviderRecord provider = readRepository.findProvider(command.supplierId()).orElse(null);
         if (command.billingMode() == BillingMode.SUBSCRIPTION
                 || (provider != null && provider.billingMode() == BillingMode.SUBSCRIPTION)) {
             return balanceService.recordSubscriptionUsage(command);

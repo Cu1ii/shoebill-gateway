@@ -12,7 +12,7 @@ import com.shoebill.supplier.internal.mapper.ProviderMapper;
 import com.shoebill.supplier.internal.mapper.SupplierBalanceLedgerMapper;
 import com.shoebill.supplier.internal.mapper.entity.ProviderRow;
 import com.shoebill.supplier.internal.mapper.entity.SupplierBalanceLedgerRow;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore.ProviderInternal;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.ProviderRecord;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -140,7 +140,7 @@ public class SupplierBalanceService implements SmartInitializingSingleton, Smart
     }
 
     public BalanceOpResult reserve(
-            ProviderInternal provider,
+            ProviderRecord provider,
             String balanceScopeCode,
             String reservationId,
             BigDecimal estimatedApiCostUsd
@@ -160,7 +160,7 @@ public class SupplierBalanceService implements SmartInitializingSingleton, Smart
         return parseResult(res, "");
     }
 
-    public BalanceOpResult check(ProviderInternal provider, String balanceScopeCode, BigDecimal estimatedApiCostUsd) {
+    public BalanceOpResult check(ProviderRecord provider, String balanceScopeCode, BigDecimal estimatedApiCostUsd) {
         long initMicro = toInitMicro(provider);
         long amountMicro = usdToMicro(estimatedApiCostUsd);
         long ttlSec = retentionSeconds();
@@ -191,7 +191,7 @@ public class SupplierBalanceService implements SmartInitializingSingleton, Smart
         );
     }
 
-    public SupplierSettlementResult settleApiBalance(ProviderInternal provider, SupplierSettlementCommand cmd) {
+    public SupplierSettlementResult settleApiBalance(ProviderRecord provider, SupplierSettlementCommand cmd) {
         long initMicro = toInitMicro(provider);
         long actualMicro = usdToMicro(cmd.apiCostUsd());
         long ttlSec = retentionSeconds();
@@ -401,7 +401,7 @@ public class SupplierBalanceService implements SmartInitializingSingleton, Smart
         }
     }
 
-    public BalanceSnapshot readRedisBalanceSnapshot(ProviderInternal provider) {
+    public BalanceSnapshot readRedisBalanceSnapshot(ProviderRecord provider) {
         if (provider == null) {
             return new BalanceSnapshot(null, BigDecimal.ZERO.setScale(6), BigDecimal.ZERO.setScale(6), false, 0L);
         }
@@ -551,7 +551,7 @@ public class SupplierBalanceService implements SmartInitializingSingleton, Smart
         }
     }
 
-    private static long toInitMicro(ProviderInternal provider) {
+    private static long toInitMicro(ProviderRecord provider) {
         if (provider == null || provider.billingMode() == BillingMode.SUBSCRIPTION || provider.balanceUsd() == null) {
             return -1L;
         }

@@ -36,7 +36,7 @@ import com.shoebill.supplier.internal.mapper.UpstreamCredentialMapper;
 import com.shoebill.supplier.internal.mapper.UpstreamEntitlementWindowMapper;
 import com.shoebill.supplier.internal.service.SupplierBalanceService;
 import com.shoebill.supplier.internal.service.SupplierHealthStore;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore;
+import com.shoebill.supplier.internal.service.SupplierReadRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -103,7 +103,7 @@ class ServiceQpsGuardAndValidatorTest {
                 mock(ModelMapper.class),
                 mock(SupplierBalanceLedgerMapper.class),
                 mock(UpstreamEntitlementWindowMapper.class),
-                mock(SupplierSnapshotStore.class),
+                mock(SupplierReadRepository.class),
                 mock(SupplierHealthStore.class),
                 mock(SupplierBalanceService.class)
         );

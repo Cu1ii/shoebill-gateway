@@ -4,8 +4,9 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shoebill.common.config.ShoebillProperties;
 import com.shoebill.supplier.SupplierModelView;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore.AccountInternal;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore.ProviderInternal;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.AccountRecord;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.CredentialMaterial;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.ProviderRecord;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -50,30 +51,33 @@ public class SupplierControlledHttpInvoker implements DisposableBean {
     }
 
     public CompletableFuture<HttpResponse<Void>> sendStream(
-            ProviderInternal provider,
+            ProviderRecord provider,
             SupplierModelView model,
-            AccountInternal account,
+            AccountRecord account,
+            CredentialMaterial credential,
             String rawBodyJson,
             HttpResponse.BodyHandler<Void> bodyHandler
     ) {
-        HttpRequest req = buildRequest(provider, model, account, rawBodyJson, true);
+        HttpRequest req = buildRequest(provider, model, account, credential, rawBodyJson, true);
         return httpClient.sendAsync(req, bodyHandler);
     }
 
     public CompletableFuture<HttpResponse<String>> sendNonStream(
-            ProviderInternal provider,
+            ProviderRecord provider,
             SupplierModelView model,
-            AccountInternal account,
+            AccountRecord account,
+            CredentialMaterial credential,
             String rawBodyJson
     ) {
-        HttpRequest req = buildRequest(provider, model, account, rawBodyJson, false);
+        HttpRequest req = buildRequest(provider, model, account, credential, rawBodyJson, false);
         return httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest buildRequest(
-            ProviderInternal provider,
+            ProviderRecord provider,
             SupplierModelView model,
-            AccountInternal account,
+            AccountRecord account,
+            CredentialMaterial credential,
             String rawBodyJson,
             boolean stream
     ) {
@@ -85,7 +89,7 @@ public class SupplierControlledHttpInvoker implements DisposableBean {
         String targetUri = baseUrl + "/chat/completions";
         return HttpRequest.newBuilder()
                 .uri(URI.create(targetUri))
-                .header("Authorization", "Bearer " + account.credentialSecret())
+                .header("Authorization", "Bearer " + credential.secret())
                 .header("Content-Type", "application/json")
                 .header("Accept", stream ? "text/event-stream" : "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(rewrittenBody))

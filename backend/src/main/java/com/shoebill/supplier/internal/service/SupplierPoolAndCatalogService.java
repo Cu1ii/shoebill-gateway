@@ -3,23 +3,23 @@ package com.shoebill.supplier.internal.service;
 import com.shoebill.common.util.CodeGenerator;
 import com.shoebill.supplier.AccountHealthStatus;
 import com.shoebill.supplier.AcquiredResourceHandle;
+import com.shoebill.supplier.BillingMode;
 import com.shoebill.supplier.ProviderAccountSummary;
 import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierPoolApi;
 import com.shoebill.supplier.SupplierPricing;
-import com.shoebill.supplier.BillingMode;
 import com.shoebill.supplier.UpstreamAccountCandidate;
 import com.shoebill.supplier.internal.service.SupplierBalanceService.BalanceOpResult;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore.AccountInternal;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore.ProviderInternal;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore.Snapshot;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.AccountRecord;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.CredentialMaterial;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.CredentialMeta;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.ProviderRecord;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -31,7 +31,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
 
     private static final BigDecimal MILLION = new BigDecimal("1000000");
 
-    private final SupplierSnapshotStore snapshotStore;
+    private final SupplierReadRepository readRepository;
     private final SupplierHealthStore healthStore;
     private final SupplierBalanceService balanceService;
     private final SupplierControlledHttpInvoker httpInvoker;
@@ -39,12 +39,12 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
     private final ConcurrentHashMap<String, String> reservationScopes = new ConcurrentHashMap<>();
 
     public SupplierPoolAndCatalogService(
-            SupplierSnapshotStore snapshotStore,
+            SupplierReadRepository readRepository,
             SupplierHealthStore healthStore,
             SupplierBalanceService balanceService,
             SupplierControlledHttpInvoker httpInvoker
     ) {
-        this.snapshotStore = snapshotStore;
+        this.readRepository = readRepository;
         this.healthStore = healthStore;
         this.balanceService = balanceService;
         this.httpInvoker = httpInvoker;
@@ -52,43 +52,32 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
 
     @Override
     public Optional<SupplierModelView> findBySupplierModelCode(String supplierModelCode) {
-        if (supplierModelCode == null || supplierModelCode.isBlank()) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(snapshotStore.get().bySupplierModelCode().get(supplierModelCode.trim()));
+        return readRepository.findModelBySupplierModelCode(supplierModelCode);
     }
 
     @Override
     public List<SupplierModelView> findByModelCode(String modelCode) {
-        if (modelCode == null || modelCode.isBlank()) {
-            return List.of();
-        }
-        return snapshotStore.get().byModelCode().getOrDefault(modelCode.trim(), List.of());
+        return readRepository.findActiveModelsByCode(modelCode);
     }
 
     @Override
     public Optional<SupplierModelView> findByModelId(long modelId) {
-        return Optional.ofNullable(snapshotStore.get().modelsById().get(modelId));
+        return readRepository.findModelById(modelId);
     }
 
     @Override
     public boolean existsModelCode(String requestedModel) {
-        if (requestedModel == null || requestedModel.isBlank()) {
-            return false;
-        }
-        String trimmed = requestedModel.trim();
-        Snapshot snap = snapshotStore.get();
-        return snap.bySupplierModelCode().containsKey(trimmed) || snap.byModelCode().containsKey(trimmed);
+        return readRepository.existsModelCode(requestedModel);
     }
 
     @Override
     public List<SupplierModelView> listAllModels() {
-        return snapshotStore.get().allModels();
+        return readRepository.listAllModels();
     }
 
     @Override
     public Optional<SupplierPricing> getPricing(long modelId) {
-        SupplierModelView model = snapshotStore.get().modelsById().get(modelId);
+        SupplierModelView model = readRepository.findModelById(modelId).orElse(null);
         if (model == null) {
             return Optional.empty();
         }
@@ -107,42 +96,37 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
 
     @Override
     public List<ProviderAccountSummary> listAccountSummaries() {
-        return snapshotStore.get().accountSummaries();
+        return readRepository.listAccountSummaries();
     }
 
     @Override
     public void reloadNow() {
-        snapshotStore.reloadNow();
+        // SUB-002：配置与凭证改为按需查 MySQL，不再维护供应商快照，保留空操作兼容其他领域调用
     }
 
     @Override
     public List<UpstreamAccountCandidate> getCandidates(long modelId, Set<String> excludedAccountCodes) {
-        Snapshot snap = snapshotStore.get();
-        SupplierModelView model = snap.modelsById().get(modelId);
+        SupplierModelView model = readRepository.findModelById(modelId).orElse(null);
         if (model == null || !"active".equals(model.status())) {
             return List.of();
         }
-        ProviderInternal provider = snap.providersById().get(model.providerId());
+        ProviderRecord provider = readRepository.findProvider(model.providerId()).orElse(null);
         if (provider == null || !"active".equals(provider.status())) {
             return List.of();
         }
         if (provider.billingMode() == BillingMode.PAY_AS_YOU_GO && provider.balanceUsd() != null && provider.balancePaused()) {
             return List.of();
         }
-        List<AccountInternal> accounts = snap.accountsOfProvider(provider.id());
+        List<AccountRecord> accounts = readRepository.findSchedulableAccounts(provider.id(), modelId);
         if (accounts.isEmpty()) {
             return List.of();
         }
         List<UpstreamAccountCandidate> result = new ArrayList<>();
-        for (AccountInternal acc : accounts) {
+        for (AccountRecord acc : accounts) {
             if (excludedAccountCodes != null && excludedAccountCodes.contains(acc.accountCode())) {
                 continue;
             }
-            AccountHealthStatus effective = healthStore.resolveEffectiveStatus(acc);
-            if (effective != AccountHealthStatus.AVAILABLE) {
-                continue;
-            }
-            if (healthStore.isScopeExhausted(acc.balanceScopeCode())) {
+            if (!isAccountEligible(acc, provider)) {
                 continue;
             }
             long conc = healthStore.currentAccountConcurrency(acc.accountCode());
@@ -168,11 +152,34 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
                     acc.priority(),
                     acc.weight(),
                     acc.maxConcurrency(),
-                    effective,
+                    AccountHealthStatus.AVAILABLE,
                     conc
             ));
         }
         return result;
+    }
+
+    private boolean isAccountEligible(AccountRecord acc, ProviderRecord provider) {
+        // 维度 1：人工启停
+        if (!"active".equals(acc.status()) || acc.healthStatus() == AccountHealthStatus.DISABLED) {
+            return false;
+        }
+        // 维度 2：凭证有效性
+        CredentialMeta credMeta = readRepository.findActiveCredentialMeta(acc.accountCode()).orElse(null);
+        // 维度 3：健康与冷却（包含凭证状态判定）
+        AccountHealthStatus effective = healthStore.resolveEffectiveStatus(acc, credMeta);
+        if (effective != AccountHealthStatus.AVAILABLE) {
+            return false;
+        }
+        // 维度 4：订阅权益或余额作用域状态
+        if (healthStore.isScopeExhausted(acc.balanceScopeCode())) {
+            return false;
+        }
+        if (provider.billingMode() == BillingMode.SUBSCRIPTION
+                && readRepository.isEntitlementExhausted(acc.balanceScopeCode())) {
+            return false;
+        }
+        return true;
     }
 
     @Override
@@ -182,7 +189,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
 
     @Override
     public BigDecimal estimateApiCostUsd(long modelId, long estInputTokens, long estMaxOutputTokens) {
-        SupplierModelView m = snapshotStore.get().modelsById().get(modelId);
+        SupplierModelView m = readRepository.findModelById(modelId).orElse(null);
         if (m == null) {
             return BigDecimal.ZERO.setScale(6);
         }
@@ -193,7 +200,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
 
     @Override
     public BigDecimal estimateUserCostUsd(long modelId, long estInputTokens, long estMaxOutputTokens) {
-        SupplierModelView m = snapshotStore.get().modelsById().get(modelId);
+        SupplierModelView m = readRepository.findModelById(modelId).orElse(null);
         if (m == null) {
             return BigDecimal.ZERO.setScale(6);
         }
@@ -210,25 +217,27 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
             long estInputTokens,
             long estMaxOutputTokens
     ) {
-        Snapshot snap = snapshotStore.get();
-        SupplierModelView model = snap.modelsById().get(modelId);
+        SupplierModelView model = readRepository.findModelById(modelId).orElse(null);
         if (model == null || !"active".equals(model.status())) {
             return AcquiredResourceHandle.failed("MODEL_INACTIVE", 0L, 0L, accountCode);
         }
-        ProviderInternal provider = snap.providersById().get(model.providerId());
-        AccountInternal account = snap.accountsByCode().get(accountCode);
+        ProviderRecord provider = readRepository.findProvider(model.providerId()).orElse(null);
+        AccountRecord account = readRepository.findAccountByCode(accountCode).orElse(null);
         if (provider == null || account == null || account.providerId() != provider.id()) {
             return AcquiredResourceHandle.failed("ACCOUNT_NOT_FOUND", provider == null ? 0L : provider.id(),
                     account == null ? 0L : account.id(), accountCode);
         }
 
-        // 真正获取资源前再次复核共享健康状态和凭证有效期
-        AccountHealthStatus effective = healthStore.resolveEffectiveStatus(account);
+        // 真正获取资源前再次按独立维度复核共享健康状态、凭证有效性和权益
+        CredentialMeta credMeta = readRepository.findActiveCredentialMeta(accountCode).orElse(null);
+        AccountHealthStatus effective = healthStore.resolveEffectiveStatus(account, credMeta);
         if (effective != AccountHealthStatus.AVAILABLE) {
             return AcquiredResourceHandle.failed("ACCOUNT_UNAVAILABLE_" + effective.name(),
                     provider.id(), account.id(), accountCode);
         }
-        if (healthStore.isScopeExhausted(account.balanceScopeCode())) {
+        if (healthStore.isScopeExhausted(account.balanceScopeCode())
+                || (provider.billingMode() == BillingMode.SUBSCRIPTION
+                    && readRepository.isEntitlementExhausted(account.balanceScopeCode()))) {
             return AcquiredResourceHandle.failed("SCOPE_EXHAUSTED",
                     provider.id(), account.id(), accountCode);
         }
@@ -246,7 +255,6 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
             if (!res.ok()) {
                 healthStore.decrementAccountConcurrency(accountCode);
                 if (res.statusCode() == 4) {
-                    // 余额确实为 0：同步暂停作用域，避免后续重复命中
                     healthStore.markScopeStatus(account.balanceScopeCode(), AccountHealthStatus.INSUFFICIENT_BALANCE, 0L);
                     return AcquiredResourceHandle.failed("SUPPLIER_BALANCE_EXHAUSTED",
                             provider.id(), account.id(), accountCode);
@@ -255,7 +263,6 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
                     return AcquiredResourceHandle.failed("SUPPLIER_BALANCE_PAUSED",
                             provider.id(), account.id(), accountCode);
                 }
-                // 单次预估过大但仍有余额：不得停用账号，仅拒绝本次尝试
                 return AcquiredResourceHandle.failed("SUPPLIER_ESTIMATE_EXCEEDS_AVAILABLE",
                         provider.id(), account.id(), accountCode);
             }
@@ -301,14 +308,17 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
             String rawBodyJson,
             HttpResponse.BodyHandler<Void> bodyHandler
     ) {
-        Snapshot snap = snapshotStore.get();
-        SupplierModelView model = snap.modelsById().get(modelId);
-        AccountInternal account = snap.accountsByCode().get(accountCode);
+        SupplierModelView model = readRepository.findModelById(modelId).orElse(null);
+        AccountRecord account = readRepository.findAccountByCode(accountCode).orElse(null);
         if (model == null || account == null) {
             return CompletableFuture.failedFuture(new IllegalStateException("Supplier model/account missing"));
         }
-        ProviderInternal provider = snap.providersById().get(model.providerId());
-        return httpInvoker.sendStream(provider, model, account, rawBodyJson, bodyHandler);
+        ProviderRecord provider = readRepository.findProvider(model.providerId()).orElse(null);
+        CredentialMaterial credential = readRepository.findActiveCredential(accountCode).orElse(null);
+        if (provider == null || credential == null) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Supplier provider/credential missing"));
+        }
+        return httpInvoker.sendStream(provider, model, account, credential, rawBodyJson, bodyHandler);
     }
 
     @Override
@@ -317,13 +327,16 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
             String accountCode,
             String rawBodyJson
     ) {
-        Snapshot snap = snapshotStore.get();
-        SupplierModelView model = snap.modelsById().get(modelId);
-        AccountInternal account = snap.accountsByCode().get(accountCode);
+        SupplierModelView model = readRepository.findModelById(modelId).orElse(null);
+        AccountRecord account = readRepository.findAccountByCode(accountCode).orElse(null);
         if (model == null || account == null) {
             return CompletableFuture.failedFuture(new IllegalStateException("Supplier model/account missing"));
         }
-        ProviderInternal provider = snap.providersById().get(model.providerId());
-        return httpInvoker.sendNonStream(provider, model, account, rawBodyJson);
+        ProviderRecord provider = readRepository.findProvider(model.providerId()).orElse(null);
+        CredentialMaterial credential = readRepository.findActiveCredential(accountCode).orElse(null);
+        if (provider == null || credential == null) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Supplier provider/credential missing"));
+        }
+        return httpInvoker.sendNonStream(provider, model, account, credential, rawBodyJson);
     }
 }

@@ -13,14 +13,9 @@ public class SupplierFeedbackListener {
     private static final Logger log = LoggerFactory.getLogger(SupplierFeedbackListener.class);
 
     private final SupplierHealthStore healthStore;
-    private final SupplierSnapshotStore snapshotStore;
 
-    public SupplierFeedbackListener(
-            SupplierHealthStore healthStore,
-            SupplierSnapshotStore snapshotStore
-    ) {
+    public SupplierFeedbackListener(SupplierHealthStore healthStore) {
         this.healthStore = healthStore;
-        this.snapshotStore = snapshotStore;
     }
 
     @ApplicationModuleListener
@@ -40,7 +35,6 @@ public class SupplierFeedbackListener {
                     event.retryAfterSeconds(),
                     tsMs
             );
-            snapshotStore.reloadNow();
         } catch (Exception ex) {
             log.error("Failed applying supplier resource feedback eventId={} account={}",
                     event.eventId(), event.accountCode(), ex);

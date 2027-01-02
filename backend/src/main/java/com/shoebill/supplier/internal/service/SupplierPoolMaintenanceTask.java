@@ -33,7 +33,6 @@ public class SupplierPoolMaintenanceTask {
     private final UpstreamEntitlementWindowMapper entitlementMapper;
     private final SupplierHealthStore healthStore;
     private final SupplierBalanceService balanceService;
-    private final SupplierSnapshotStore snapshotStore;
     private final SettingsApi settingsApi;
     private final List<UpstreamEntitlementSyncAdapter> entitlementAdapters;
 
@@ -45,7 +44,6 @@ public class SupplierPoolMaintenanceTask {
             UpstreamEntitlementWindowMapper entitlementMapper,
             SupplierHealthStore healthStore,
             SupplierBalanceService balanceService,
-            SupplierSnapshotStore snapshotStore,
             SettingsApi settingsApi,
             List<UpstreamEntitlementSyncAdapter> entitlementAdapters
     ) {
@@ -56,7 +54,6 @@ public class SupplierPoolMaintenanceTask {
         this.entitlementMapper = entitlementMapper;
         this.healthStore = healthStore;
         this.balanceService = balanceService;
-        this.snapshotStore = snapshotStore;
         this.settingsApi = settingsApi;
         this.entitlementAdapters = entitlementAdapters == null ? List.of() : entitlementAdapters;
     }
@@ -75,7 +72,6 @@ public class SupplierPoolMaintenanceTask {
 
     private void probeAndRecoverAccounts() {
         LocalDateTime now = TimeFormats.now();
-        boolean changed = false;
         for (ProviderKeyRow pk : providerKeyMapper.selectAll()) {
             if (!"active".equals(pk.getStatus()) || AccountHealthStatus.DISABLED.name().equals(pk.getHealthStatus())) {
                 continue;
@@ -95,11 +91,7 @@ public class SupplierPoolMaintenanceTask {
                 healthStore.clearScopeStatus(pk.getBalanceScopeCode());
                 healthStore.markAccountHealth(
                         pk.getId(), pk.getAccountCode(), AccountHealthStatus.AVAILABLE, null, 0, System.currentTimeMillis());
-                changed = true;
             }
-        }
-        if (changed) {
-            snapshotStore.reloadNow();
         }
     }
 

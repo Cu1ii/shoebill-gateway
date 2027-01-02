@@ -4,11 +4,13 @@ import com.shoebill.common.util.TimeFormats;
 import com.shoebill.settings.SettingsApi;
 import com.shoebill.supplier.AccountHealthStatus;
 import com.shoebill.supplier.AuthType;
+import com.shoebill.supplier.CredentialStatus;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.UpstreamCredentialMapper;
 import com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow;
 import com.shoebill.supplier.internal.mapper.entity.UpstreamCredentialRow;
-import com.shoebill.supplier.internal.service.SupplierSnapshotStore.AccountInternal;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.AccountRecord;
+import com.shoebill.supplier.internal.service.SupplierReadRepository.CredentialMeta;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -46,7 +48,11 @@ public class SupplierHealthStore {
         this.settingsApi = settingsApi;
     }
 
-    public AccountHealthStatus resolveEffectiveStatus(AccountInternal account) {
+    /**
+     * 按独立维度判定账号当前有效状态：人工启停 > 凭证有效性 > 共享健康与冷却。
+     * （权益状态通过 {@link SupplierReadRepository#isEntitlementExhausted(String)} 单独核验。）
+     */
+    public AccountHealthStatus resolveEffectiveStatus(AccountRecord account, CredentialMeta credential) {
         if (account == null || !"active".equals(account.status())) {
             return AccountHealthStatus.DISABLED;
         }
@@ -54,7 +60,9 @@ public class SupplierHealthStore {
             return AccountHealthStatus.DISABLED;
         }
         LocalDateTime now = TimeFormats.now();
-        if (account.credentialExpiresTime() != null && !account.credentialExpiresTime().isAfter(now)) {
+        if (credential == null
+                || credential.credentialStatus() == CredentialStatus.REAUTH_REQUIRED
+                || (credential.expiresTime() != null && !credential.expiresTime().isAfter(now))) {
             return AccountHealthStatus.TOKEN_EXPIRED;
         }
         try {
@@ -77,7 +85,7 @@ public class SupplierHealthStore {
                 }
             }
         } catch (Exception ex) {
-            log.debug("Fallback to snapshot health status for account={}: {}", account.accountCode(), ex.getMessage());
+            log.debug("Fallback to database health status for account={}: {}", account.accountCode(), ex.getMessage());
         }
         if (account.healthStatus() == AccountHealthStatus.COOLDOWN
                 && account.cooldownUntilTime() != null
