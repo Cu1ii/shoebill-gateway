@@ -4,6 +4,11 @@ import java.math.BigDecimal;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+/**
+ * 网关核心配置属性（前缀 {@code shoebill}），以不可变 record 形式绑定 YAML/环境变量。
+ * 通过 {@code @DefaultValue} 提供部分默认值；完整性与固定取值约束由
+ * {@link ShoebillPropertiesValidator} 在启动阶段集中校验。
+ */
 @ConfigurationProperties(prefix = "shoebill")
 public record ShoebillProperties(
         Instance instance,
@@ -32,6 +37,7 @@ public record ShoebillProperties(
             String credentialEncryptionKey
     ) {}
 
+    /** Redis 连接与分布式租约参数：租约 TTL、交接租约与心跳周期需满足相互时间约束。 */
     public record Redis(
             String address,
             @DefaultValue("") String password,
@@ -51,6 +57,7 @@ public record ShoebillProperties(
             long fingerprintFallbackSeconds
     ) {}
 
+    /** 限流与排队参数：包含 GCRA 恢复、防饿死保护、上游 429 动态降速/恢复系数及 Token 估算阈值。 */
     public record Ratelimiter(
             BigDecimal defaultServiceQps,
             long defaultMaxExecSeconds,
@@ -128,6 +135,7 @@ public record ShoebillProperties(
             @DefaultValue("cg_verify_ratelimit_verify_enqueue") String verifyConsumerGroup
     ) {}
 
+    /** OAuth 凭证自动刷新配置：刷新提前量、安全余量、退避延迟级别及 RocketMQ 刷新任务通道。 */
     public record Oauth(
             Chatgpt chatgpt,
             @DefaultValue("1800") long refreshLeadSeconds,

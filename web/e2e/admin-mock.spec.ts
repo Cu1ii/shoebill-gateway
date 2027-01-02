@@ -32,9 +32,9 @@ function attachStrictErrorGuard(page: Page): PageErrorGuard {
   };
 }
 
-async function selectRadixOption(page: Page, triggerAriaLabel: string, optionName: string) {
+async function selectRadixOption(page: Page, triggerAriaLabel: string, optionName: string | RegExp) {
   await page.getByRole('combobox', { name: triggerAriaLabel }).click();
-  await page.getByRole('option', { name: optionName, exact: true }).click();
+  await page.getByRole('option', { name: optionName, exact: typeof optionName === 'string' }).click();
 }
 
 test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () => {
@@ -172,9 +172,9 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
     await expect(saveAllocBtn).toBeEnabled();
     await saveAllocBtn.click();
 
-    // Verify group overview table now shows QA自动化测试组 mounted to claude-sonnet-4
+    // Verify group overview table now shows QA自动化测试组 mounted to gpt-5.2
     const groupRow = page.locator('table').first().locator('tbody tr', { hasText: 'QA自动化测试组' });
-    await expect(groupRow).toContainText('claude-sonnet-4');
+    await expect(groupRow).toContainText('gpt-5.2');
 
     // Delete the custom group
     await groupRow.getByRole('button', { name: '删除' }).click();
@@ -207,8 +207,8 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
 
     // Add upstream key and verify masking (plaintext never leaks into DOM)
     const rawUpstreamKey = 'sk-upstream-e2e-secret-9876';
-    await providerCard.getByRole('button', { name: '+ 添加 Key' }).click();
-    const keyDialog = page.getByRole('dialog', { name: '添加上游 Key' });
+    await providerCard.getByRole('button', { name: '+ 添加 API Key 账号' }).click();
+    const keyDialog = page.getByRole('dialog', { name: '添加 API Key 账号' });
     await keyDialog.locator('#upstream-api-key').fill(rawUpstreamKey);
     await keyDialog.getByRole('button', { name: '确认添加' }).click();
 
@@ -216,18 +216,18 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
     await expect(page.locator('body')).not.toContainText(rawUpstreamKey);
 
     // Toggle upstream key status off -> on
-    const keySwitch = providerCard.getByRole('switch', { name: /切换上游 Key \*\*\*\*9876/ });
+    const keySwitch = providerCard.getByRole('switch', { name: /切换账号 .* 启用状态/ });
     await keySwitch.click();
-    await expect(providerCard).toContainText('0/1 启用');
+    await expect(providerCard).toContainText('0/1 可调度');
     await keySwitch.click();
-    await expect(providerCard).toContainText('1/1 启用');
+    await expect(providerCard).toContainText('1/1 可调度');
 
     // Create model bound to E2E Mock Provider
     await page.getByRole('button', { name: '+ 新建模型' }).click();
-    const modelDrawer = page.getByRole('dialog', { name: '新建模型（容量与美元单价）' });
+    const modelDrawer = page.getByRole('dialog', { name: '新建供应商模型' });
     await modelDrawer.locator('#model-code').fill('e2e-model-v1');
     await modelDrawer.locator('#upstream-model').fill('mock/e2e-v1');
-    await selectRadixOption(page, '所属供应商', 'E2E Mock Provider');
+    await selectRadixOption(page, '所属供应商', /E2E Mock Provider/);
     await modelDrawer.locator('#input-price-per-m').fill('1.5');
     await modelDrawer.locator('#output-price-per-m').fill('6');
     await modelDrawer.getByRole('button', { name: '保存模型配置' }).click();
@@ -371,7 +371,7 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
     await expect(page.getByText('有未保存更改')).toBeVisible();
 
     await page.getByRole('button', { name: '保存全部设置' }).click();
-    await expect(page.getByText('已保存全部 8 项白名单设置')).toBeVisible();
+    await expect(page.getByText('已保存全部 13 项白名单设置')).toBeVisible();
     await expect(page.getByText('有未保存更改')).toHaveCount(0);
 
     guard.assertClean();
@@ -391,9 +391,9 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
     await expect(page.getByText('上游账号 Key（provider_key）消耗拆分')).toBeVisible();
 
     // Verify seed provider + model and provider_key entries appear
-    await expect(page.locator('table').first()).toContainText('Anthropic Direct');
-    await expect(page.locator('table').first()).toContainText('claude-sonnet-4');
-    await expect(page.locator('table').nth(1)).toContainText('anthropic-prod-1');
+    await expect(page.locator('table').first()).toContainText('OpenAI API');
+    await expect(page.locator('table').first()).toContainText('gpt-5.2');
+    await expect(page.locator('table').nth(1)).toContainText('openai-prod-1');
 
     // Switch window 5h -> 1w -> 1m and trend mode Cost -> Tokens
     const winGroup = page.getByRole('group', { name: '额度趋势窗口' });
@@ -406,8 +406,8 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
     await expect(page.locator('svg polyline')).toHaveCount(1);
 
     // Filter by provider
-    await selectRadixOption(page, '按供应商筛选', 'DeepSeek Direct');
-    await expect(page.locator('table').first()).toContainText('deepseek-r1');
+    await selectRadixOption(page, '按供应商筛选', 'Kimi Coding Plan');
+    await expect(page.locator('table').first()).toContainText('kimi-for-coding');
 
     // Verify grafana_quota_embed_url setting validation & save
     await page.getByRole('button', { name: '去配置 Grafana' }).click();
@@ -415,7 +415,7 @@ test.describe('Shoebill Admin Console — Mock Mode Headless Chromium E2E', () =
     const quotaUrlInput = page.locator('#grafana_quota_embed_url');
     await quotaUrlInput.fill('http://127.0.0.1:3000/d/shoebill-account-quota?kiosk');
     await page.getByRole('button', { name: '保存全部设置' }).click();
-    await expect(page.getByText('已保存全部 8 项白名单设置')).toBeVisible();
+    await expect(page.getByText('已保存全部 13 项白名单设置')).toBeVisible();
 
     guard.assertClean();
   });

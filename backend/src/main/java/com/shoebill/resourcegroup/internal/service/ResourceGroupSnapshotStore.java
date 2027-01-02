@@ -3,16 +3,16 @@ package com.shoebill.resourcegroup.internal.service;
 import com.shoebill.common.config.ShoebillProperties;
 import com.shoebill.common.pubsub.ConfigReloadBroadcaster;
 import com.shoebill.common.util.CodeGenerator;
-import com.shoebill.resourcegroup.GroupModelPolicyView;
-import com.shoebill.resourcegroup.UserGroupView;
+import com.shoebill.resourcegroup.dto.GroupModelPolicyView;
+import com.shoebill.resourcegroup.dto.UserGroupView;
 import com.shoebill.resourcegroup.internal.mapper.GroupModelMapper;
 import com.shoebill.resourcegroup.internal.mapper.UserGroupMapper;
 import com.shoebill.resourcegroup.internal.mapper.UserGroupMembershipMapper;
 import com.shoebill.resourcegroup.internal.mapper.entity.GroupModelRow;
 import com.shoebill.resourcegroup.internal.mapper.entity.UserGroupMembershipRow;
 import com.shoebill.resourcegroup.internal.mapper.entity.UserGroupRow;
-import com.shoebill.supplier.SupplierCatalogApi;
-import com.shoebill.supplier.SupplierModelView;
+import com.shoebill.supplier.api.SupplierCatalogApi;
+import com.shoebill.supplier.dto.SupplierModelView;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -28,6 +28,10 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+/**
+ * 用户组与组-模型策略快照存储：启动时确保默认组存在并构建不可变快照，
+ * 支持本地变更后立即重载、Pub/Sub 通知重载及定时指纹比对兜底，保证热路径读取一致快照。
+ */
 @Component
 public class ResourceGroupSnapshotStore implements SmartInitializingSingleton {
 
@@ -76,12 +80,14 @@ public class ResourceGroupSnapshotStore implements SmartInitializingSingleton {
         return snap;
     }
 
+    /** 串行重建并原子替换当前快照。 */
     public void reloadNow() {
         synchronized (rebuildLock) {
             current.set(buildSnapshot(versionGen.incrementAndGet()));
         }
     }
 
+    /** 先刷新本地快照，再向其他实例广播携带新指纹的重载通知。 */
     public void publishReload(String changedKeys, long targetId) {
         reloadNow();
         Snapshot snap = current.get();
@@ -236,6 +242,7 @@ public class ResourceGroupSnapshotStore implements SmartInitializingSingleton {
         return Math.max(1L, computed);
     }
 
+    /** 不可变快照：聚合组信息、用户归属映射及按容量百分比预计算的模型限额，并附带数据指纹与版本号。 */
     public record Snapshot(
             Map<Long, UserGroupView> groupsById,
             UserGroupView defaultGroup,

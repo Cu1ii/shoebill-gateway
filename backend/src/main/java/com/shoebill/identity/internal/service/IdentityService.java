@@ -4,12 +4,12 @@ import com.shoebill.common.config.GatewayErrorCodes;
 import com.shoebill.common.util.CodeGenerator;
 import com.shoebill.common.util.TimeFormats;
 import com.shoebill.common.web.BizException;
-import com.shoebill.consumption.PricingCalculator;
-import com.shoebill.consumption.UserQuotaAdminApi;
-import com.shoebill.consumption.UserQuotaSummary;
-import com.shoebill.identity.AuthenticatedPrincipal;
-import com.shoebill.identity.IdentityApi;
-import com.shoebill.identity.UserIdentityView;
+import com.shoebill.consumption.api.PricingCalculator;
+import com.shoebill.consumption.api.UserQuotaAdminApi;
+import com.shoebill.consumption.dto.UserQuotaSummary;
+import com.shoebill.identity.dto.AuthenticatedPrincipal;
+import com.shoebill.identity.api.IdentityApi;
+import com.shoebill.identity.dto.UserIdentityView;
 import com.shoebill.identity.internal.admin.IdentityDtos.ApiKeyItemDto;
 import com.shoebill.identity.internal.admin.IdentityDtos.CreateKeyReq;
 import com.shoebill.identity.internal.admin.IdentityDtos.CreateKeyResp;
@@ -21,14 +21,24 @@ import com.shoebill.identity.internal.entity.ApiKeyRow;
 import com.shoebill.identity.internal.entity.UserRow;
 import com.shoebill.identity.internal.mapper.ApiKeyMapper;
 import com.shoebill.identity.internal.mapper.UserMapper;
-import com.shoebill.resourcegroup.ResourceGroupApi;
-import com.shoebill.resourcegroup.UserGroupView;
+import com.shoebill.resourcegroup.api.ResourceGroupApi;
+import com.shoebill.resourcegroup.dto.UserGroupView;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
+/**
+ * 身份与用户/API Key 核心服务，实现 {@link IdentityApi} 并支撑管理后台的用户与密钥管理。
+ * <p>核心职责与不变量：</p>
+ * <ul>
+ *   <li><b>网关 Key 鉴权</b>：对明文 Key 计算 SHA-256 哈希后查询内存快照索引，仅当 Key 状态与所属用户状态均为 {@code active} 时放行；</li>
+ *   <li><b>明文密钥单次生成与脱敏存储</b>：创建 Key 时随机生成明文，仅落库前 12 位前缀（{@code keyPrefix}）与 SHA-256 哈希（{@code keyHash}），
+ *       明文仅在创建响应中返回一次，后续 DTO 绝不携带明文或完整哈希；删除采用 {@code deleted} 状态软删除；</li>
+ *   <li><b>快照热加载协同</b>：用户或 Key 发生写操作后调用 {@link IdentitySnapshotStore#publishReload} 立即刷新本地快照并广播变更，保证集群视图最终一致。</li>
+ * </ul>
+ */
 @Service
 public class IdentityService implements IdentityApi {
 
@@ -82,6 +92,7 @@ public class IdentityService implements IdentityApi {
         snapshotStore.reloadNow();
     }
 
+    /** 查询全量用户目录，聚合各用户所属用户组、配额摘要及未删除的 API Key 列表（不含明文与哈希）。 */
     public List<UserItemDto> listUsers() {
         Map<Long, UserQuotaSummary> quotas = userQuotaAdminApi.listAllQuotas();
         Map<Long, List<ApiKeyItemDto>> keysByUser = apiKeyMapper.selectAllNonDeleted().stream()
@@ -152,6 +163,7 @@ public class IdentityService implements IdentityApi {
         return toUserDto(userMapper.selectById(id), grp, quota, keys);
     }
 
+    /** 创建网关 API Key：生成一次性明文，仅持久化前 12 位前缀与 SHA-256 哈希，并触发热加载后返回明文。 */
     public CreateKeyResp createApiKey(CreateKeyReq req) {
         if (req == null || req.userId() == null || req.userId() <= 0L) {
             throw invalid("userId 必须为正整数");

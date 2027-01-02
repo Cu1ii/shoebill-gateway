@@ -11,6 +11,13 @@ import org.redisson.client.codec.StringCodec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * Redis Lua 脚本执行器，承载限流核心状态机的原子执行。
+ * 启动时加载 classpath 下六个脚本：原子准入/入队（acquire_or_enqueue）、排队授权（grant_queued）、
+ * 取消票据（cancel_ticket）、释放与结算（release_and_settle）、批量租约续期（renew_leases）及上游 429 降容记录（record_upstream_429）。
+ * 优先使用预加载缓存的 SHA 执行 {@code EVALSHA}；遇到 NOSCRIPT（如 Redis 重启或脚本缓存清空）自动回退 {@code EVAL}
+ * 并刷新 SHA 缓存，保证原子语义不中断。
+ */
 final class LuaScriptExecutor {
 
     static final String ACQUIRE_OR_ENQUEUE = "acquire_or_enqueue.lua";
@@ -42,6 +49,7 @@ final class LuaScriptExecutor {
         }
     }
 
+    /** 启动时将全部 Lua 脚本预加载至 Redis 并缓存 SHA；失败仅记录日志，后续按需懒加载。 */
     void preloadAllQuietly() {
         RScript scriptApi = redissonClient.getScript(StringCodec.INSTANCE);
         for (String name : SCRIPT_NAMES) {
@@ -59,6 +67,7 @@ final class LuaScriptExecutor {
         }
     }
 
+    /** 以 MULTI 返回类型执行脚本，返回多元素结果列表（如决策码、原因、附加参数）。 */
     List<Object> evalMulti(String scriptName, List<Object> keys, Object... args) {
         return evalWithNoscriptFallback(scriptName, RScript.ReturnType.MULTI, keys, args);
     }

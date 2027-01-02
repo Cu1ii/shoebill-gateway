@@ -1,7 +1,7 @@
 package com.shoebill.supplier.internal.extension;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.shoebill.supplier.SupplierResponse;
+import com.shoebill.supplier.dto.SupplierResponse;
 
 /**
  * 上游用量解析工具（支持 OpenAI Chat、DeepSeek 缓存字段、Responses 详情字段及 System One）。

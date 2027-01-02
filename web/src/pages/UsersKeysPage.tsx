@@ -469,7 +469,10 @@ export function UsersKeysPage() {
                       </td>
                       <td className="px-3 py-3">
                         <div className="font-medium text-ink">{u.username}</div>
-                        <div className="sb-tabular-mono text-2xs text-ink-muted">uid_{u.id}</div>
+                        <div className="sb-tabular-mono flex flex-wrap items-center gap-x-2 text-2xs text-ink-muted">
+                          <span>uid_{u.id}</span>
+                          {u.userCode && <span>{u.userCode}</span>}
+                        </div>
                       </td>
                       <td className="px-3 py-3">
                         <span className="text-xs font-medium text-ink">{u.groupName}</span>
@@ -558,7 +561,14 @@ export function UsersKeysPage() {
                                     .filter((k) => k.status !== 'deleted')
                                     .map((key) => (
                                     <tr key={key.id} className="hover:bg-hover/30">
-                                      <td className="px-3.5 py-2.5 font-medium text-ink">{key.name}</td>
+                                      <td className="px-3.5 py-2.5 font-medium text-ink">
+                                        <div>{key.name}</div>
+                                        {key.apiKeyCode && (
+                                          <div className="sb-tabular-mono text-2xs font-normal text-ink-muted">
+                                            {key.apiKeyCode}
+                                          </div>
+                                        )}
+                                      </td>
                                       <td className="sb-tabular-mono px-3.5 py-2.5 text-ink">
                                         {key.keyPrefix}
                                       </td>

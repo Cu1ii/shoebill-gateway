@@ -1,17 +1,34 @@
 import type {
   AccountQuotaDashboardResponse,
   AccountQuotaWindow,
+  AccountStatusUpdateInput,
   ApiErrorResponse,
   ApiKeyItem,
+  AttemptSettlementItem,
+  ConsumptionAnalyticsQuery,
+  ConsumptionAnalyticsResponse,
   CreateKeyResponse,
   DashboardLiveResponse,
+  EntitlementUpsertInput,
+  EntitlementWindowItem,
   GatewaySettings,
   GroupModelAllocation,
+  ManualRefreshResponse,
   ModelConfig,
+  ModelUpsertInput,
+  OAuthAuthorizeResponse,
+  OAuthExchangeResponse,
   Provider,
+  ProviderCreateInput,
   ProviderKey,
+  ProviderKeyCreateInput,
+  ProviderUpdateInput,
   QuotaPeriod,
+  ReconcileSettlementInput,
   ResourceStatus,
+  SupplierBalanceAdjustInput,
+  SupplierBalanceLedgerItem,
+  SupplierBalanceView,
   UpsertGroupModelItem,
   UsageRecordsPage,
   UsageRecordsQuery,
@@ -79,7 +96,8 @@ async function runMock<T>(fn: () => T): Promise<T> {
       if (err.status === 401 || err.payload.error.code === '100002') {
         authListeners.forEach((cb) => cb());
       }
-      if (err.status === 503 || err.payload.error.code === '500001') {
+      // 仅对依赖不可用（500001）触发全局 Fail-Closed 告警，避免误伤无可用上游（500003）
+      if (err.payload.error.code === '500001') {
         unavailableListeners.forEach((cb) => cb('服务暂时不可用，请稍后重试'));
       }
       throw new GatewayClientError(err.status, err.payload.error.code, err.payload.error.message);
@@ -102,11 +120,15 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(url, { ...init, headers });
   if (!resp.ok) {
     let code = String(resp.status);
+    let hasBackendCode = false;
     let message = '请求失败';
     try {
       const data = (await resp.json()) as Partial<ApiErrorResponse>;
       if (data.error) {
-        code = data.error.code !== undefined ? String(data.error.code) : code;
+        if (data.error.code !== undefined) {
+          code = String(data.error.code);
+          hasBackendCode = true;
+        }
         message = data.error.message ?? message;
       }
     } catch {
@@ -115,7 +137,8 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     if (resp.status === 401 || code === '100002') {
       authListeners.forEach((cb) => cb());
     }
-    if (resp.status === 503 || code === '500001') {
+    // 仅在依赖故障（500001）或无业务码的裸 503 时触发全局不可用提示，保留 500003 原始语义
+    if (code === '500001' || (resp.status === 503 && !hasBackendCode)) {
       message = '服务暂时不可用，请稍后重试';
       unavailableListeners.forEach((cb) => cb(message));
     }
@@ -181,6 +204,50 @@ export const gatewayApi = {
     return requestJson<UsageRecordsPage>(`/admin/api/records${suffix}`);
   },
 
+  getRecordAttempts(requestId: string): Promise<AttemptSettlementItem[]> {
+    if (USE_MOCK) {
+      return runMock(() => mockStore.getRecordAttempts(requestId));
+    }
+    return requestJson<AttemptSettlementItem[]>(
+      `/admin/api/records/${encodeURIComponent(requestId)}/attempts`,
+    );
+  },
+
+  getConsumptionAnalytics(query: ConsumptionAnalyticsQuery): Promise<ConsumptionAnalyticsResponse> {
+    if (USE_MOCK) {
+      return runMock(() => mockStore.getConsumptionAnalytics(query));
+    }
+    const qs = new URLSearchParams();
+    Object.entries(query).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<ConsumptionAnalyticsResponse>(`/admin/api/consumption/analytics${suffix}`);
+  },
+
+  getPendingReconcile(limit = 50): Promise<AttemptSettlementItem[]> {
+    if (USE_MOCK) {
+      return runMock(() => mockStore.getPendingReconcile(limit));
+    }
+    return requestJson<AttemptSettlementItem[]>(`/admin/api/consumption/pending-reconcile?limit=${limit}`);
+  },
+
+  reconcileSettlement(
+    settlementKey: string,
+    input?: ReconcileSettlementInput,
+  ): Promise<AttemptSettlementItem> {
+    if (USE_MOCK) {
+      return runMock(() => mockStore.reconcileSettlement(settlementKey, input));
+    }
+    return requestJson<AttemptSettlementItem>(
+      `/admin/api/consumption/reconcile/${encodeURIComponent(settlementKey)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input ?? {}),
+      },
+    );
+  },
+
   getGroups(): Promise<UserGroup[]> {
     if (USE_MOCK) return runMock(() => mockStore.getGroups());
     return requestJson<UserGroup[]>('/admin/api/groups');
@@ -220,15 +287,12 @@ export const gatewayApi = {
     return requestJson<Provider[]>('/admin/api/providers');
   },
 
-  createProvider(input: { name: string; baseUrl: string; supportsCancel: boolean }): Promise<Provider> {
+  createProvider(input: ProviderCreateInput): Promise<Provider> {
     if (USE_MOCK) return runMock(() => mockStore.createProvider(input));
     return requestJson<Provider>('/admin/api/providers', { method: 'POST', body: JSON.stringify(input) });
   },
 
-  updateProvider(
-    id: number,
-    input: { name: string; baseUrl: string; supportsCancel: boolean; status: ResourceStatus },
-  ): Promise<Provider> {
+  updateProvider(id: number, input: ProviderUpdateInput): Promise<Provider> {
     if (USE_MOCK) return runMock(() => mockStore.updateProvider(id, input));
     return requestJson<Provider>(`/admin/api/providers/${id}`, { method: 'PUT', body: JSON.stringify(input) });
   },
@@ -238,20 +302,24 @@ export const gatewayApi = {
     return requestJson<void>(`/admin/api/providers/${id}`, { method: 'DELETE' });
   },
 
-  addProviderKey(providerId: number, apiKey: string, name?: string): Promise<ProviderKey> {
-    if (USE_MOCK) return runMock(() => mockStore.addProviderKey(providerId, apiKey, name));
+  addProviderKey(providerId: number, input: ProviderKeyCreateInput): Promise<ProviderKey> {
+    if (USE_MOCK) return runMock(() => mockStore.addProviderKey(providerId, input));
     return requestJson<ProviderKey>(`/admin/api/providers/${providerId}/keys`, {
       method: 'POST',
-      body: JSON.stringify(name && name.trim() ? { apiKey, name: name.trim() } : { apiKey }),
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateAccountStatus(accountId: number, input: AccountStatusUpdateInput): Promise<ProviderKey> {
+    if (USE_MOCK) return runMock(() => mockStore.updateAccountStatus(accountId, input));
+    return requestJson<ProviderKey>(`/admin/api/accounts/${accountId}/status`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
     });
   },
 
   toggleProviderKeyStatus(keyId: number, status: ResourceStatus): Promise<ProviderKey> {
-    if (USE_MOCK) return runMock(() => mockStore.toggleProviderKeyStatus(keyId, status));
-    return requestJson<ProviderKey>(`/admin/api/provider-keys/${keyId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ status }),
-    });
+    return this.updateAccountStatus(keyId, { status });
   },
 
   deleteProviderKey(keyId: number): Promise<void> {
@@ -259,15 +327,84 @@ export const gatewayApi = {
     return requestJson<void>(`/admin/api/provider-keys/${keyId}`, { method: 'DELETE' });
   },
 
+  authorizeOAuth(supplierCode: string, accountCode?: string): Promise<OAuthAuthorizeResponse> {
+    if (USE_MOCK) return runMock(() => mockStore.authorizeOAuth(supplierCode, accountCode));
+    return requestJson<OAuthAuthorizeResponse>(
+      `/admin/api/suppliers/${encodeURIComponent(supplierCode)}/oauth/authorize`,
+      {
+        method: 'POST',
+        body: JSON.stringify(accountCode && accountCode.trim() ? { accountCode: accountCode.trim() } : {}),
+      },
+    );
+  },
+
+  exchangeOAuth(
+    supplierCode: string,
+    input: { state?: string; code: string },
+  ): Promise<OAuthExchangeResponse> {
+    if (USE_MOCK) return runMock(() => mockStore.exchangeOAuth(supplierCode, input));
+    return requestJson<OAuthExchangeResponse>(
+      `/admin/api/suppliers/${encodeURIComponent(supplierCode)}/oauth/exchange`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  refreshAccountCredential(accountCode: string): Promise<ManualRefreshResponse> {
+    if (USE_MOCK) return runMock(() => mockStore.refreshAccountCredential(accountCode));
+    return requestJson<ManualRefreshResponse>(
+      `/admin/api/accounts/${encodeURIComponent(accountCode)}/credential/refresh`,
+      { method: 'POST' },
+    );
+  },
+
+  getSupplierBalance(providerId: number): Promise<SupplierBalanceView> {
+    if (USE_MOCK) return runMock(() => mockStore.getSupplierBalance(providerId));
+    return requestJson<SupplierBalanceView>(`/admin/api/suppliers/${providerId}/balance`);
+  },
+
+  adjustSupplierBalance(
+    providerId: number,
+    input: SupplierBalanceAdjustInput,
+  ): Promise<SupplierBalanceView> {
+    if (USE_MOCK) return runMock(() => mockStore.adjustSupplierBalance(providerId, input));
+    return requestJson<SupplierBalanceView>(`/admin/api/suppliers/${providerId}/balance`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  getSupplierLedger(providerId: number, limit = 50): Promise<SupplierBalanceLedgerItem[]> {
+    if (USE_MOCK) return runMock(() => mockStore.getSupplierLedger(providerId, limit));
+    return requestJson<SupplierBalanceLedgerItem[]>(
+      `/admin/api/suppliers/${providerId}/ledger?limit=${limit}`,
+    );
+  },
+
+  getAccountEntitlements(accountId: number): Promise<EntitlementWindowItem[]> {
+    if (USE_MOCK) return runMock(() => mockStore.getAccountEntitlements(accountId));
+    return requestJson<EntitlementWindowItem[]>(`/admin/api/accounts/${accountId}/entitlements`);
+  },
+
+  upsertAccountEntitlement(
+    accountId: number,
+    input: EntitlementUpsertInput,
+  ): Promise<EntitlementWindowItem[]> {
+    if (USE_MOCK) return runMock(() => mockStore.upsertAccountEntitlement(accountId, input));
+    return requestJson<EntitlementWindowItem[]>(`/admin/api/accounts/${accountId}/entitlements`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+
   getModels(): Promise<ModelConfig[]> {
     if (USE_MOCK) return runMock(() => mockStore.getModels());
     return requestJson<ModelConfig[]>('/admin/api/models');
   },
 
-  upsertModel(
-    id: number | null,
-    input: Omit<ModelConfig, 'id' | 'providerName' | 'supportsCancel' | 'backoffFactor'>,
-  ): Promise<ModelConfig> {
+  upsertModel(id: number | null, input: ModelUpsertInput): Promise<ModelConfig> {
     if (USE_MOCK) return runMock(() => mockStore.upsertModel(id, input));
     if (id === null) {
       return requestJson<ModelConfig>('/admin/api/models', { method: 'POST', body: JSON.stringify(input) });

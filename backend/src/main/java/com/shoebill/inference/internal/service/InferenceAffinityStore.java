@@ -1,6 +1,6 @@
 package com.shoebill.inference.internal.service;
 
-import com.shoebill.settings.SettingsApi;
+import com.shoebill.settings.api.SettingsApi;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;

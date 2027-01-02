@@ -1,12 +1,16 @@
 package com.shoebill.supplier.internal.service;
 
-import com.shoebill.supplier.BillingMode;
-import com.shoebill.supplier.SupplierSettlementApi;
-import com.shoebill.supplier.SupplierSettlementCommand;
-import com.shoebill.supplier.SupplierSettlementResult;
+import com.shoebill.supplier.dto.BillingMode;
+import com.shoebill.supplier.api.SupplierSettlementApi;
+import com.shoebill.supplier.dto.SupplierSettlementCommand;
+import com.shoebill.supplier.dto.SupplierSettlementResult;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.ProviderRecord;
 import org.springframework.stereotype.Service;
 
+/**
+ * 供应商结算门面服务，根据计费模式将请求结算路由到余额服务的订阅用量记账或按量付费余额结算流程。
+ * 只要命令指定为 {@code SUBSCRIPTION} 或数据库中供应商为订阅模式，即走订阅记账；具体扣费原子性、幂等与预留释放由 {@link SupplierBalanceService} 保证。
+ */
 @Service
 public class SupplierSettlementService implements SupplierSettlementApi {
 

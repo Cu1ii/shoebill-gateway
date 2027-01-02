@@ -4,11 +4,11 @@ import com.shoebill.common.config.GatewayErrorCodes;
 import com.shoebill.common.util.CodeGenerator;
 import com.shoebill.common.util.TimeFormats;
 import com.shoebill.common.web.BizException;
-import com.shoebill.supplier.AccountHealthStatus;
-import com.shoebill.supplier.AuthType;
-import com.shoebill.supplier.BillingMode;
-import com.shoebill.supplier.CredentialStatus;
-import com.shoebill.supplier.UpstreamProtocol;
+import com.shoebill.supplier.dto.AccountHealthStatus;
+import com.shoebill.supplier.dto.AuthType;
+import com.shoebill.supplier.dto.BillingMode;
+import com.shoebill.supplier.dto.CredentialStatus;
+import com.shoebill.supplier.dto.UpstreamProtocol;
 import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceAdjustReq;
 import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceLedgerDto;
 import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceViewDto;
@@ -48,6 +48,14 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
+/**
+ * 供应商后台配置与账户管理核心服务，负责供应商、上游账号凭证、模型、余额和权益窗口的读写与规则校验。
+ * 关键约束：供应商名称唯一且需校验上游协议与鉴权方式组合（启用时强制校验）；模型按“供应商内 modelCode”唯一并拼接 {@code providerCode/modelCode}；
+ * 删除供应商前检查是否存在启用模型，账号与凭证删除采用软删除，密钥落库前经 {@link CredentialCipher} 加密、展示时解密脱敏。
+ * 状态与健康联动：人工启停账号会同步重置冷却/连续失败并写入 {@link SupplierHealthStore}；余额调整支持 {@code topup}（充值并清除作用域异常状态）
+ * 与 {@code set}（覆盖余额、清零超额与暂停并同步数据库）两种模式；手工权益窗口标记为 {@code EXHAUSTED} 时会将账号健康置为额度耗尽。
+ * 注意：本类未显式声明事务边界，跨表写入（如账号与凭证新增、充值落账）按顺序分步执行；金额统一收敛到 6 位小数。
+ */
 @Service
 public class SupplierAdminService {
 
@@ -415,6 +423,9 @@ public class SupplierAdminService {
         );
     }
 
+    /**
+     * 调整供应商按量余额：{@code topup} 在现有余额上充值，{@code set} 覆盖设定余额并清零超额与暂停标记；两者均会清除作用域异常状态。
+     */
     public BalanceViewDto adjustBalance(long providerId, BalanceAdjustReq req) {
         if (req == null || isBlank(req.action())) {
             throw invalid("action 不能为空");

@@ -158,6 +158,17 @@ export function GroupsPage() {
 
   const selectedModel = models.find((m) => String(m.id) === effectiveModelId);
 
+  const modelProviderMap = React.useMemo(() => {
+    const map = new Map<number, string>();
+    models.forEach((m) => map.set(m.id, m.providerName));
+    return map;
+  }, [models]);
+
+  const formatModelLabel = (modelId: number, modelCode: string) => {
+    const providerName = modelProviderMap.get(modelId);
+    return providerName ? `${providerName} · ${modelCode}` : modelCode;
+  };
+
   const totalPercent = React.useMemo(
     () => draft.reduce((sum, item) => sum + item.capacityPercent, 0),
     [draft],
@@ -441,6 +452,11 @@ export function GroupsPage() {
                           )}
                         />
                         <span>{g.name}</span>
+                        {g.groupCode && (
+                          <Badge size="sm" variant="neutral" mono>
+                            {g.groupCode}
+                          </Badge>
+                        )}
                         {g.isDefault && (
                           <Badge size="sm" variant="default" mono>
                             默认组 · 禁删
@@ -457,9 +473,10 @@ export function GroupsPage() {
                           {groupModels.map((gm) => (
                             <span
                               key={`${gm.modelId}-${gm.groupId}`}
+                              title={formatModelLabel(gm.modelId, gm.modelCode)}
                               className="sb-tabular-mono inline-flex items-center rounded-xs border border-border bg-subtle px-2 py-0.5 text-xs text-ink"
                             >
-                              {gm.modelCode}
+                              {formatModelLabel(gm.modelId, gm.modelCode)}
                               <span className="ml-1 font-semibold text-accent">
                                 ({gm.capacityPercent}%)
                               </span>
@@ -548,6 +565,9 @@ export function GroupsPage() {
 
             {selectedModel && (
               <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="sb-tabular-mono rounded-md border border-accent-border bg-accent-soft px-2.5 py-1 font-medium text-accent">
+                  {formatModelLabel(selectedModel.id, selectedModel.modelCode)}
+                </span>
                 <span className="sb-tabular-mono rounded-md border border-border bg-subtle px-2.5 py-1 text-ink">
                   总并发 <strong className="font-semibold">{selectedModel.totalConcurrency}</strong>
                 </span>

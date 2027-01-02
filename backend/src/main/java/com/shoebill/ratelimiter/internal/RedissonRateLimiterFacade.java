@@ -1,15 +1,15 @@
 package com.shoebill.ratelimiter.internal;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shoebill.ratelimiter.AcquireCommand;
-import com.shoebill.ratelimiter.AcquireDecision;
-import com.shoebill.ratelimiter.CancelResult;
-import com.shoebill.ratelimiter.CapacityMath;
-import com.shoebill.ratelimiter.LeaseHandle;
-import com.shoebill.ratelimiter.PolicyLookup;
-import com.shoebill.ratelimiter.RateLimitMetricsSink;
-import com.shoebill.ratelimiter.RateLimiterFacade;
-import com.shoebill.ratelimiter.RateLimiterRuntimeConfig;
+import com.shoebill.ratelimiter.dto.AcquireCommand;
+import com.shoebill.ratelimiter.dto.AcquireDecision;
+import com.shoebill.ratelimiter.dto.CancelResult;
+import com.shoebill.ratelimiter.api.CapacityMath;
+import com.shoebill.ratelimiter.dto.LeaseHandle;
+import com.shoebill.ratelimiter.api.PolicyLookup;
+import com.shoebill.ratelimiter.api.RateLimitMetricsSink;
+import com.shoebill.ratelimiter.api.RateLimiterFacade;
+import com.shoebill.ratelimiter.dto.RateLimiterRuntimeConfig;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
@@ -24,6 +24,13 @@ import org.redisson.client.codec.StringCodec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * 基于 Redisson + Lua 原子脚本与 RocketMQ LiteTopic 的分布式限流门面实现。
+ * 统筹脚本执行器、Lite 订阅管理、租约心跳续租、等待队列消费者及跨实例授权回调组件：
+ * 准入时通过 {@code acquire_or_enqueue.lua} 原子完成并发/RPM/TPM/降容校验与排队入队；入队成功后投递 Lite 消息，
+ * 发送失败自动取消票据回滚；出队授权后由消费侧回调入口实例，最终通过 {@code release_and_settle.lua}
+ * 配合 settle_guard 完成并发释放与 TPM 按实际用量多退少补的幂等结算。
+ */
 public final class RedissonRateLimiterFacade implements RateLimiterFacade {
 
     private static final Logger log = LoggerFactory.getLogger(RedissonRateLimiterFacade.class);
@@ -84,6 +91,9 @@ public final class RedissonRateLimiterFacade implements RateLimiterFacade {
         this.leaseHeartbeat.start();
     }
 
+    /**
+     * 调用准入 Lua 脚本原子决策：直接放行（DIRECT_GRANTED）、入队等待（ENQUEUED）或按 TPM 超限/队列满拒绝。
+     */
     @Override
     public AcquireDecision acquireOrEnqueue(AcquireCommand cmd) {
         List<Object> keys = List.of(
@@ -135,6 +145,9 @@ public final class RedissonRateLimiterFacade implements RateLimiterFacade {
         };
     }
 
+    /**
+     * 原子准入并在入队时投递 LiteTopic 等待消息；MQ 投递异常时回滚票据，成功投递后广播 LiteTopic 活跃通知。
+     */
     @Override
     public AcquireDecision acquireOrEnqueueWithPublish(AcquireCommand cmd, String modelCode, String groupName)
             throws ClientException {
@@ -207,6 +220,7 @@ public final class RedissonRateLimiterFacade implements RateLimiterFacade {
         return new CancelResult(code, state);
     }
 
+    /** 注销心跳租约并原子释放用户/分组并发额度，按实际 Token 与预估差值结算 TPM（带结算幂等保护）。 */
     @Override
     public void releaseAndSettle(LeaseHandle lease, long actualTokens) {
         leaseHeartbeat.unregister(lease.requestId());

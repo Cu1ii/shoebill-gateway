@@ -4,9 +4,9 @@ import com.shoebill.common.config.GatewayErrorCodes;
 import com.shoebill.common.util.CodeGenerator;
 import com.shoebill.common.util.TimeFormats;
 import com.shoebill.common.web.BizException;
-import com.shoebill.resourcegroup.GroupModelPolicyView;
-import com.shoebill.resourcegroup.ResourceGroupApi;
-import com.shoebill.resourcegroup.UserGroupView;
+import com.shoebill.resourcegroup.dto.GroupModelPolicyView;
+import com.shoebill.resourcegroup.api.ResourceGroupApi;
+import com.shoebill.resourcegroup.dto.UserGroupView;
 import com.shoebill.resourcegroup.internal.admin.ResourceGroupDtos.GroupModelAllocationDto;
 import com.shoebill.resourcegroup.internal.admin.ResourceGroupDtos.GroupUpsertReq;
 import com.shoebill.resourcegroup.internal.admin.ResourceGroupDtos.UpsertGroupModelItemReq;
@@ -18,8 +18,8 @@ import com.shoebill.resourcegroup.internal.mapper.entity.GroupModelRow;
 import com.shoebill.resourcegroup.internal.mapper.entity.UserGroupMembershipRow;
 import com.shoebill.resourcegroup.internal.mapper.entity.UserGroupRow;
 import com.shoebill.resourcegroup.internal.service.ResourceGroupSnapshotStore.Snapshot;
-import com.shoebill.supplier.SupplierCatalogApi;
-import com.shoebill.supplier.SupplierModelView;
+import com.shoebill.supplier.api.SupplierCatalogApi;
+import com.shoebill.supplier.dto.SupplierModelView;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -37,6 +37,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * 用户组与组-模型策略核心服务：负责默认组删除保护及成员迁移、模型容量百分比总和不超过 100% 的校验，
+ * 并通过 Redisson 锁串行化同一模型的整批替换以防并发超配，变更后发布快照热刷新。
+ */
 @Service
 public class ResourceGroupService implements ResourceGroupApi {
 
@@ -87,6 +91,7 @@ public class ResourceGroupService implements ResourceGroupApi {
         return Optional.ofNullable(snapshotStore.get().groupsById().get(groupId));
     }
 
+    /** 新增或更新用户组成员归属，并立即发布快照重载。 */
     @Override
     public void assignUserToGroup(long userId, String userCode, long groupId) {
         UserGroupRow group = userGroupMapper.selectById(groupId);
@@ -172,6 +177,7 @@ public class ResourceGroupService implements ResourceGroupApi {
         return toGroupDto(userGroupMapper.selectById(id), membershipMapper.countByGroupId(id));
     }
 
+    /** 保护内置默认组不被删除；删除普通组前将其成员迁入默认组，并清理该组的模型分配。 */
     public void deleteGroup(long id) {
         UserGroupRow existing = userGroupMapper.selectById(id);
         if (existing == null) {
@@ -212,6 +218,9 @@ public class ResourceGroupService implements ResourceGroupApi {
                 .toList();
     }
 
+    /**
+     * 整批替换某模型的组分配：预检比例总和不超过 100%，再在 Redisson 模型锁与事务内校验模型及组存在后删旧插新。
+     */
     public List<GroupModelAllocationDto> replaceGroupModels(long modelId, List<UpsertGroupModelItemReq> items) {
         if (modelId <= 0L) {
             throw invalid("modelId 必须为正整数");

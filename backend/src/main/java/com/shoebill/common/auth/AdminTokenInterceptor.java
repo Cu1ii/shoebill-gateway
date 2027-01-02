@@ -14,6 +14,13 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+/**
+ * 管理后台接口的令牌鉴权拦截器。
+ * 优先读取 {@code X-Admin-Token} 请求头，兼容 {@code Authorization: Bearer <token>}；
+ * 使用 {@link MessageDigest#isEqual} 做常量时间比较以降低时序侧信道风险。
+ * 当未配置 {@code shoebill.security.admin-token}（空白）时直接放行；校验失败返回 401
+ * 及统一的 {@code ADMIN_UNAUTHORIZED} JSON 错误响应。
+ */
 @Component
 public class AdminTokenInterceptor implements HandlerInterceptor {
 

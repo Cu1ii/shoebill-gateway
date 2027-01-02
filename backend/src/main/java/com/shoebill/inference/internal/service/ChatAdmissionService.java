@@ -9,27 +9,27 @@ import com.shoebill.common.util.TimeFormats;
 import com.shoebill.common.web.ApiErrorResponse;
 import com.shoebill.common.web.BizException;
 import com.shoebill.common.web.DependencyExceptions;
-import com.shoebill.consumption.UserQuotaApi;
-import com.shoebill.identity.AuthenticatedPrincipal;
-import com.shoebill.identity.IdentityApi;
+import com.shoebill.consumption.api.UserQuotaApi;
+import com.shoebill.identity.dto.AuthenticatedPrincipal;
+import com.shoebill.identity.api.IdentityApi;
 import com.shoebill.inference.internal.service.InferenceFinalizationService.FinalizationPayload;
 import com.shoebill.inference.internal.service.InferenceRouter.RoutedSelection;
 import com.shoebill.inference.internal.service.PendingRequest.LocalState;
-import com.shoebill.ratelimiter.AcquireCommand;
-import com.shoebill.ratelimiter.AcquireDecision;
-import com.shoebill.ratelimiter.CancelResult;
-import com.shoebill.ratelimiter.RateLimiterFacade;
-import com.shoebill.reporter.ActiveSlotSnapshot;
-import com.shoebill.reporter.ShoebillReporter;
-import com.shoebill.resourcegroup.GroupModelPolicyView;
-import com.shoebill.resourcegroup.ResourceGroupApi;
-import com.shoebill.resourcegroup.UserGroupView;
-import com.shoebill.settings.SettingsApi;
-import com.shoebill.supplier.ClientProtocol;
-import com.shoebill.supplier.SupplierCatalogApi;
-import com.shoebill.supplier.SupplierInvocationApi;
-import com.shoebill.supplier.SupplierModelView;
-import com.shoebill.supplier.SupplierPoolApi;
+import com.shoebill.ratelimiter.dto.AcquireCommand;
+import com.shoebill.ratelimiter.dto.AcquireDecision;
+import com.shoebill.ratelimiter.dto.CancelResult;
+import com.shoebill.ratelimiter.api.RateLimiterFacade;
+import com.shoebill.reporter.dto.ActiveSlotSnapshot;
+import com.shoebill.reporter.api.ShoebillReporter;
+import com.shoebill.resourcegroup.dto.GroupModelPolicyView;
+import com.shoebill.resourcegroup.api.ResourceGroupApi;
+import com.shoebill.resourcegroup.dto.UserGroupView;
+import com.shoebill.settings.api.SettingsApi;
+import com.shoebill.supplier.dto.ClientProtocol;
+import com.shoebill.supplier.api.SupplierCatalogApi;
+import com.shoebill.supplier.api.SupplierInvocationApi;
+import com.shoebill.supplier.dto.SupplierModelView;
+import com.shoebill.supplier.api.SupplierPoolApi;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -49,6 +49,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.async.DeferredResult;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+/**
+ * 聊天请求准入编排服务，负责从身份鉴权、路由预选、限流排队到上游会话启动的完整准入流程。
+ * <p>核心流程与不变量：</p>
+ * <ul>
+ *   <li>预检阶段完成 Bearer 密钥鉴权、用户组解析与模型路由候选选择，并估算输入/输出 Token；预检拒绝会同步落库并记录拒绝原因。</li>
+ *   <li>异步准入阶段通过 {@link RateLimiterFacade} 获取许可或入队；依赖不可用或限流拒绝时直接下发终态错误并记录终态事件（Fail-Closed）。</li>
+ *   <li>获准或入队的请求封装为 {@link PendingRequest} 与 {@link ChatStreamSession} 注册到注册表，并绑定超时、取消、许可授予与客户端断连回调。</li>
+ *   <li>排队期间通过原子状态迁移保证超时、取消、启动回调仅生效一次；排队超时/取消会注销票据、清理活动槽位与定时任务并发布终态。</li>
+ * </ul>
+ */
 @Service
 public class ChatAdmissionService {
 
@@ -139,6 +149,7 @@ public class ChatAdmissionService {
                 reasoningEffort, requestBody, ClientProtocol.CHAT);
     }
 
+    /** 鉴权并预检路由候选，生成携带路由选择与亲和性键的准入上下文；失败时记录拒绝终态并抛出异常。 */
     public PrecheckedContext precheckIdentityAndRoute(
             String authorizationHeader,
             String requestedModel,
@@ -215,6 +226,7 @@ public class ChatAdmissionService {
         return deferred;
     }
 
+    /** 在准入线程池内执行限流申请或入队，注册 PendingRequest 与回调，并按排队/直放分支启动会话或心跳与超时定时器。 */
     private void runAdmissionSafely(
             PrecheckedContext ctx,
             JsonNode body,

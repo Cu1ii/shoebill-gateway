@@ -9,6 +9,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 全局设置管理端接口，提供配置查询与参数校验后的更新（触发本地热更新及集群 Pub/Sub 广播）。
+ */
 @RestController
 @RequestMapping("/admin/api/settings")
 public class SettingsAdminController {

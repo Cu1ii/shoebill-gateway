@@ -13,6 +13,13 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
+/**
+ * 准入阶段的 Token 估算器，用于限流与配额预判。
+ * <p>采用 CL100K_BASE 编码器进行精确分词；当文本总字符数超过配置的精确估算阈值（maxExactChars）时，
+ * 退化为按 UTF-8 字节数除以配置除数并向上取整估算，避免超长上下文分词带来的性能开销。</p>
+ * <p>输入估算额外计入消息结构开销（每条文本片段 4 Token，加固定 3 Token）；输出估算优先取请求中的
+ * max_tokens 或 max_completion_tokens 正值，否则回退到模型默认最大输出 Token 数（至少为 1）。</p>
+ */
 @Component
 public class TokenEstimator {
 
@@ -37,6 +44,7 @@ public class TokenEstimator {
         return estimateBytesTokens(text.getBytes(StandardCharsets.UTF_8).length);
     }
 
+    /** 估算 messages 输入 Token 总量：包含各消息文本分词（或超长字节折算）及消息结构开销。 */
     public long estimateInputTokens(JsonNode messagesNode) {
         if (messagesNode == null || !messagesNode.isArray() || messagesNode.isEmpty()) {
             return 3L;

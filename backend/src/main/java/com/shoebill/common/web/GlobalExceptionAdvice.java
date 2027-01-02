@@ -22,6 +22,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+/**
+ * 全局异常处理器，将控制器与网关链路抛出的异常统一映射为 {@link ApiErrorResponse} 和 6 位错误码。
+ * 关键约定：业务异常按自身状态码与公开信息返回（401 且错误码为无效 API Key 时补充 {@code WWW-Authenticate: Bearer}）；
+ * 参数错误、资源不存在及方法不支持按请求路径前缀 {@code /admin/api/} 区分管理端与普通网关错误码；
+ * 外部依赖不可用（含包装异常链）统一 Fail-Closed 返回 503，未知异常返回 500，响应中不泄露内部异常堆栈或细节。
+ */
 @RestControllerAdvice
 public class GlobalExceptionAdvice {
 

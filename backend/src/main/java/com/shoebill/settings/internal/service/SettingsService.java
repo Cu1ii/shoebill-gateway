@@ -5,9 +5,9 @@ import com.shoebill.common.config.ShoebillProperties;
 import com.shoebill.common.pubsub.ConfigReloadBroadcaster;
 import com.shoebill.common.util.CodeGenerator;
 import com.shoebill.common.web.BizException;
-import com.shoebill.settings.GatewaySettingsSnapshot;
-import com.shoebill.settings.SettingsApi;
-import com.shoebill.settings.SettingsUpdatedEvent;
+import com.shoebill.settings.dto.GatewaySettingsSnapshot;
+import com.shoebill.settings.api.SettingsApi;
+import com.shoebill.settings.dto.SettingsUpdatedEvent;
 import com.shoebill.settings.internal.admin.SettingsDtos.GatewaySettingsDto;
 import com.shoebill.settings.internal.admin.SettingsDtos.SettingsUpdateReq;
 import com.shoebill.settings.internal.mapper.GatewaySettingMapper;
@@ -27,6 +27,11 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+/**
+ * 网关全局 KV 配置核心服务：负责配置种子初始化、强类型快照构建、更新参数合法性校验、
+ * 本地热更新事件发布（{@link SettingsUpdatedEvent}）与基于 Pub/Sub 的多实例广播通知，
+ * 并通过定时指纹比对兜底同步，保证多实例配置最终一致。
+ */
 @Service
 public class SettingsService implements SettingsApi, SmartInitializingSingleton {
 
@@ -84,6 +89,9 @@ public class SettingsService implements SettingsApi, SmartInitializingSingleton 
         return snap;
     }
 
+    /**
+     * 立即重建配置快照；当内容指纹变化时发布本地 {@link SettingsUpdatedEvent}。
+     */
     @Override
     public void reloadNow() {
         synchronized (rebuildLock) {
@@ -96,6 +104,9 @@ public class SettingsService implements SettingsApi, SmartInitializingSingleton 
         }
     }
 
+    /**
+     * 定时比对数据库与内存快照指纹，作为 Pub/Sub 通知丢失时的多实例兜底同步机制。
+     */
     @Scheduled(fixedDelayString = "${shoebill.pubsub.fingerprint-fallback-seconds:30}000")
     public void verifyFingerprintAndFallbackReload() {
         try {
@@ -128,11 +139,19 @@ public class SettingsService implements SettingsApi, SmartInitializingSingleton 
                 s.defaultUserQueueLimit(),
                 s.nonCancellableHardCapSeconds(),
                 s.starvationProtectSeconds(),
+                s.maxAttempts(),
+                s.affinityTtlSeconds(),
+                s.account429CooldownSeconds(),
+                s.accountUnhealthyThreshold(),
+                s.accountProbeIntervalSeconds(),
                 properties.instance().id(),
                 tokenConfigured
         );
     }
 
+    /**
+     * 校验并持久化配置变更，随后刷新本地快照并向其他实例发送 Pub/Sub 重载广播。
+     */
     public GatewaySettingsDto updateSettings(SettingsUpdateReq req) {
         if (req == null) {
             throw invalid("设置参数不能为空");
@@ -159,6 +178,9 @@ public class SettingsService implements SettingsApi, SmartInitializingSingleton 
         return getSettingsDto();
     }
 
+    /**
+     * 校验配置键白名单、数值类型与取值范围（如等待时长 1~600 秒、最大尝试次数 1~10 次）及 Grafana URL 格式。
+     */
     public void validatePatch(Map<String, Object> patch) {
         if (patch == null) {
             throw invalid("设置参数不能为空");

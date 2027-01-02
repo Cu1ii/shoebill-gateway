@@ -1,10 +1,10 @@
 package com.shoebill.supplier.internal.service;
 
 import com.shoebill.common.util.TimeFormats;
-import com.shoebill.settings.SettingsApi;
-import com.shoebill.supplier.AccountHealthStatus;
-import com.shoebill.supplier.AuthType;
-import com.shoebill.supplier.CredentialStatus;
+import com.shoebill.settings.api.SettingsApi;
+import com.shoebill.supplier.dto.AccountHealthStatus;
+import com.shoebill.supplier.dto.AuthType;
+import com.shoebill.supplier.dto.CredentialStatus;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.UpstreamCredentialMapper;
 import com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow;

@@ -1,11 +1,11 @@
 package com.shoebill.reporter.internal;
 
-import com.shoebill.reporter.ActiveSlotSnapshot;
-import com.shoebill.reporter.CapacityGaugeRow;
-import com.shoebill.reporter.GroupLiveRow;
-import com.shoebill.reporter.LiveStatusView;
-import com.shoebill.reporter.RequestMetricEvent;
-import com.shoebill.reporter.ShoebillReporter;
+import com.shoebill.reporter.dto.ActiveSlotSnapshot;
+import com.shoebill.reporter.dto.CapacityGaugeRow;
+import com.shoebill.reporter.dto.GroupLiveRow;
+import com.shoebill.reporter.dto.LiveStatusView;
+import com.shoebill.reporter.dto.RequestMetricEvent;
+import com.shoebill.reporter.api.ShoebillReporter;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -21,6 +21,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
+/**
+ * 基于 Micrometer 的指标采集与实时槽位实现，负责请求、排队、耗时、成本、Token 及并发容量指标上报。
+ * 同时维护容量快照与内存中的活跃/排队槽位快照，为实时状态查询和看板聚合提供数据。
+ */
 public class ShoebillReporterImpl implements ShoebillReporter {
 
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -65,6 +69,9 @@ public class ShoebillReporterImpl implements ShoebillReporter {
         this.instanceId = safe(instanceId, "unknown");
     }
 
+    /**
+     * 记录单次请求的计数、排队/执行耗时、成本及分类型 Token 指标，并缓存已注册的 Meter。
+     */
     @Override
     public void recordRequest(RequestMetricEvent event) {
         String model = safe(event.modelCode(), "unknown");
@@ -211,6 +218,9 @@ public class ShoebillReporterImpl implements ShoebillReporter {
         counter.increment();
     }
 
+    /**
+     * 更新容量快照并同步模型、分组及实例维度的并发与排队 Gauge。
+     */
     @Override
     public void refreshCapacityGauges(List<CapacityGaugeRow> rows) {
         List<CapacityGaugeRow> safeRows = rows == null ? List.of() : List.copyOf(rows);
@@ -246,6 +256,9 @@ public class ShoebillReporterImpl implements ShoebillReporter {
         return new LiveStatusView(LocalDateTime.now().format(TS_FMT), groups, List.of());
     }
 
+    /**
+     * 登记或更新活跃请求槽位快照（含排队中的请求）。
+     */
     @Override
     public void registerActiveSlot(ActiveSlotSnapshot slot) {
         if (slot != null && slot.requestId() != null) {

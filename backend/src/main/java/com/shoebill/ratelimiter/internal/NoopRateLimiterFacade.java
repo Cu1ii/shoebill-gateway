@@ -1,10 +1,10 @@
 package com.shoebill.ratelimiter.internal;
 
-import com.shoebill.ratelimiter.AcquireCommand;
-import com.shoebill.ratelimiter.AcquireDecision;
-import com.shoebill.ratelimiter.CancelResult;
-import com.shoebill.ratelimiter.LeaseHandle;
-import com.shoebill.ratelimiter.RateLimiterFacade;
+import com.shoebill.ratelimiter.dto.AcquireCommand;
+import com.shoebill.ratelimiter.dto.AcquireDecision;
+import com.shoebill.ratelimiter.dto.CancelResult;
+import com.shoebill.ratelimiter.dto.LeaseHandle;
+import com.shoebill.ratelimiter.api.RateLimiterFacade;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;

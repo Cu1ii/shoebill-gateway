@@ -3,8 +3,8 @@ package com.shoebill.consumption.internal.service;
 import com.shoebill.common.config.GatewayErrorCodes;
 import com.shoebill.common.util.TimeFormats;
 import com.shoebill.common.web.BizException;
-import com.shoebill.consumption.ConsumptionQueryApi;
-import com.shoebill.consumption.PricingCalculator;
+import com.shoebill.consumption.api.ConsumptionQueryApi;
+import com.shoebill.consumption.api.PricingCalculator;
 import com.shoebill.consumption.internal.admin.ConsumptionDtos.AccountQuotaDashboardResponse;
 import com.shoebill.consumption.internal.admin.ConsumptionDtos.AccountQuotaTrendPoint;
 import com.shoebill.consumption.internal.admin.ConsumptionDtos.AccountQuotaWindowSummary;
@@ -25,14 +25,14 @@ import com.shoebill.consumption.internal.mapper.entity.ProviderModelWindowAggRow
 import com.shoebill.consumption.internal.mapper.entity.UsageRecordQuery;
 import com.shoebill.consumption.internal.mapper.entity.UsageRecordRow;
 import com.shoebill.consumption.internal.service.UserBudgetService.BudgetLuaResult;
-import com.shoebill.settings.SettingsApi;
-import com.shoebill.supplier.ProviderAccountSummary;
-import com.shoebill.supplier.SupplierCatalogApi;
-import com.shoebill.supplier.SupplierModelView;
-import com.shoebill.supplier.SupplierSettlementApi;
-import com.shoebill.supplier.SupplierSettlementCommand;
-import com.shoebill.supplier.SupplierSettlementResult;
-import com.shoebill.supplier.BillingMode;
+import com.shoebill.settings.api.SettingsApi;
+import com.shoebill.supplier.dto.ProviderAccountSummary;
+import com.shoebill.supplier.api.SupplierCatalogApi;
+import com.shoebill.supplier.dto.SupplierModelView;
+import com.shoebill.supplier.api.SupplierSettlementApi;
+import com.shoebill.supplier.dto.SupplierSettlementCommand;
+import com.shoebill.supplier.dto.SupplierSettlementResult;
+import com.shoebill.supplier.dto.BillingMode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -44,6 +44,17 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
+/**
+ * 消费查询与统计分析服务：
+ * <ul>
+ *   <li>提供近期记录摘要及多条件用量明细分页查询、单次请求的尝试级结算明细查询；</li>
+ *   <li>提供消费多维聚合分析（默认最近 24 小时，与前一等长周期对比请求数与用户成本变化），
+ *       金额汇总保留 6 位小数；</li>
+ *   <li>提供账号配额看板，汇总供应商/账号模型在 5h、1w、1m 窗口的用量与费用，并生成固定 24 个桶的趋势数据；</li>
+ *   <li>提供待对账（PENDING_RECONCILE）记录查询与人工对账：重算 API 成本与用户成本，
+ *       联动供应商账户及用户预算结算，最终状态按是否产生超额标记为 OVERAGE 或 SETTLED。</li>
+ * </ul>
+ */
 @Service
 public class ConsumptionAnalyticsService implements ConsumptionQueryApi {
 
@@ -149,11 +160,16 @@ public class ConsumptionAnalyticsService implements ConsumptionQueryApi {
         return rows == null ? List.of() : rows.stream().map(this::toAttemptDto).toList();
     }
 
+    /** 查询待对账结算记录，limit 约束在 1~200 之间。 */
     public List<AttemptSettlementDto> listPendingReconcile(int limit) {
         List<ConsumptionSettlementRow> rows = settlementMapper.selectPendingReconcile(Math.max(1, Math.min(200, limit)));
         return rows == null ? List.of() : rows.stream().map(this::toAttemptDto).toList();
     }
 
+    /**
+     * 人工对账核销：仅处理 PENDING_RECONCILE 记录，可用请求中的非空 Token 覆盖原值（负数归零），
+     * 按原价格快照与倍率重算费用并完成供应商和用户侧结算。
+     */
     public AttemptSettlementDto reconcileSettlement(String settlementKey, ReconcileReq req) {
         ConsumptionSettlementRow row = settlementMapper.selectBySettlementKey(settlementKey);
         if (row == null) {
@@ -227,6 +243,7 @@ public class ConsumptionAnalyticsService implements ConsumptionQueryApi {
         return toAttemptDto(row);
     }
 
+    /** 按用户、API Key、分组、供应商、模型及处置结果聚合消费指标，并对比前一等长周期。 */
     public ConsumptionAnalyticsResponse queryAnalytics(
             String startTimeStr,
             String endTimeStr,
@@ -266,6 +283,7 @@ public class ConsumptionAnalyticsService implements ConsumptionQueryApi {
         );
     }
 
+    /** 查询账号配额看板：window 支持 5h（默认）、1w、1m，趋势固定划分为 24 个时间桶。 */
     public AccountQuotaDashboardResponse getAccountQuotaDashboard(
             Long providerIdFilter,
             Long providerKeyIdFilter,

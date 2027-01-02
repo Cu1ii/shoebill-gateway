@@ -5,6 +5,11 @@ import com.shoebill.common.config.GatewayErrorCodes;
 import com.shoebill.common.web.BizException;
 import org.springframework.stereotype.Component;
 
+/**
+ * 聊天补全请求体的基础参数校验器。
+ * 校验 JSON 结构、必填的 model/messages 字段、stream 类型、消息文本总长度上限（200 万字符）
+ * 以及 max_tokens 取值范围（1～128000）；任一约束不满足即抛出 400 业务异常。
+ */
 @Component
 public class ChatRequestValidator {
 

@@ -7,6 +7,13 @@ import java.util.List;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 
+/**
+ * {@link ShoebillProperties} 启动期强校验器：在所有单例 Bean 实例化完成后触发校验。
+ * 聚合各项配置错误后一次性抛出 {@link IllegalStateException} 阻止服务带病启动，重点约束：
+ * 内部令牌非空、凭证加密密钥必须为解码后 32 字节的合法 Base64、Redis 超时固定 500ms 且
+ * 不重试、租约 TTL 与心跳周期匹配、核心 Pub/Sub 频道及 RocketMQ Topic/Tag/Group 名称固定，
+ * 以及限流系数、线程池和队列容量的边界范围。
+ */
 @Component
 public class ShoebillPropertiesValidator implements SmartInitializingSingleton {
 

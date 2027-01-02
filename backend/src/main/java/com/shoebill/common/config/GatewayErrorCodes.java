@@ -1,5 +1,11 @@
 package com.shoebill.common.config;
 
+/**
+ * 网关统一业务错误码常量集（不可实例化）。
+ * 按号段划分语义：{@code 10xxxx} 认证与模型访问/参数校验、{@code 20xxxx} 限流与排队、
+ * {@code 30xxxx} 上游调用与 OAuth 交换异常、{@code 40xxxx} 管理端操作与并发锁冲突、
+ * {@code 50xxxx} 内部依赖及上游可用性故障。
+ */
 public final class GatewayErrorCodes {
     private GatewayErrorCodes() {}
 

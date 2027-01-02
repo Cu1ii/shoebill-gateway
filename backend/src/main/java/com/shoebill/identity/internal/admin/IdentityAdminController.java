@@ -19,6 +19,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 身份与用户/API Key 管理后台接口（{@code /admin/api}）。
+ * <p>提供全量用户目录查询（含用户组、配额与各用户非删除 Key 列表）、用户创建/状态与配额更新，
+ * 以及 API Key 创建、启停和软删除；明文密钥仅在创建接口的响应中返回一次，后续查询只暴露脱敏前缀。</p>
+ */
 @RestController
 @RequestMapping("/admin/api")
 public class IdentityAdminController {
@@ -29,6 +34,7 @@ public class IdentityAdminController {
         this.identityService = identityService;
     }
 
+    /** 查询全量用户目录，聚合用户组、配额摘要及名下未删除的 API Key 列表。 */
     @GetMapping("/users")
     public List<UserItemDto> getUsers() {
         return identityService.listUsers();
@@ -44,6 +50,7 @@ public class IdentityAdminController {
         return identityService.updateUser(id, req);
     }
 
+    /** 为用户创建网关 API Key；明文密钥仅在本响应中返回一次，库中只保存哈希与前缀。 */
     @PostMapping("/keys")
     public CreateKeyResp createKey(@RequestBody CreateKeyReq req) {
         return identityService.createApiKey(req);

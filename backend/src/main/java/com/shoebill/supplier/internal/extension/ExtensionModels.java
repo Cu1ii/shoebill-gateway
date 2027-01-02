@@ -1,8 +1,8 @@
 package com.shoebill.supplier.internal.extension;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.shoebill.supplier.ClientProtocol;
-import com.shoebill.supplier.SupplierResponse;
+import com.shoebill.supplier.dto.ClientProtocol;
+import com.shoebill.supplier.dto.SupplierResponse;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.AccountRecord;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.CredentialMaterial;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.ProviderRecord;

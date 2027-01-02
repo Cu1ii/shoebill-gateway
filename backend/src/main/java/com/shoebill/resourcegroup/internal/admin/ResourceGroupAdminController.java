@@ -19,6 +19,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 用户组与组-模型容量分配的管理端接口，负责参数入口校验并委托给业务服务。
+ */
 @RestController
 @RequestMapping("/admin/api")
 public class ResourceGroupAdminController {
@@ -44,6 +47,7 @@ public class ResourceGroupAdminController {
         return resourceGroupService.updateGroup(id, req);
     }
 
+    /** 删除非默认组，并将其成员迁移至默认组。 */
     @DeleteMapping("/groups/{id}")
     public ResponseEntity<Void> deleteGroup(@PathVariable("id") long id) {
         resourceGroupService.deleteGroup(id);
@@ -57,6 +61,7 @@ public class ResourceGroupAdminController {
         return resourceGroupService.listGroupModelAllocations(modelId);
     }
 
+    /** 整批替换指定模型的用户组容量分配。 */
     @PutMapping("/group-models")
     public List<GroupModelAllocationDto> putGroupModels(@RequestBody UpsertGroupModelsReq req) {
         if (req == null || req.modelId() == null) {

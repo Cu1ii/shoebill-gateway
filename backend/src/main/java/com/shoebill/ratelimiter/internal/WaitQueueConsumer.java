@@ -2,10 +2,10 @@ package com.shoebill.ratelimiter.internal;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shoebill.ratelimiter.LeaseHandle;
-import com.shoebill.ratelimiter.PolicyLookup;
-import com.shoebill.ratelimiter.PolicyParams;
-import com.shoebill.ratelimiter.RateLimiterRuntimeConfig;
+import com.shoebill.ratelimiter.dto.LeaseHandle;
+import com.shoebill.ratelimiter.api.PolicyLookup;
+import com.shoebill.ratelimiter.dto.PolicyParams;
+import com.shoebill.ratelimiter.dto.RateLimiterRuntimeConfig;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -17,6 +17,14 @@ import org.apache.rocketmq.client.apis.message.MessageView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * 等待队列 LitePushConsumer 消费者，负责排队请求的出队授权与 SUSPEND 挂起公平调度。
+ * 消费时拉取最新策略并执行 {@code grant_queued.lua} 原子校验与占位：当用户并发满（SUSPEND_USER_CONC）、
+ * 分组容量满（SUSPEND_GROUP_CAP）或命中饥饿保护锁预留（SUSPEND_RESERVED）时，返回 {@link ConsumeResultSuspend}
+ * 让 RocketMQ 按指定延迟重投，避免消费者空转轮询并保证队列按序公平出队。
+ * 返回 GRANTED 后通过 {@link GrantCallbackClient} 向原入口实例发起 HTTP 回程确认；确认失败则调用释放结算脚本回滚占位，
+ * 若回滚亦失败则依赖交接租约（handoffLeaseMs）到期自动回收，防止额度泄漏。
+ */
 final class WaitQueueConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(WaitQueueConsumer.class);
@@ -48,6 +56,7 @@ final class WaitQueueConsumer {
         this.objectMapper = objectMapper;
     }
 
+    /** 构建并启动 LitePushConsumer（64 消费线程、关闭 FIFO 加速器以配合 SUSPEND 重投调度）。 */
     LitePushConsumer start() throws ClientException {
         LitePushConsumer built = mqSupport.provider().newLitePushConsumerBuilder()
                 .setClientConfiguration(mqSupport.clientConfig())

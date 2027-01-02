@@ -1,7 +1,7 @@
 package com.shoebill.supplier.internal.extension;
 
-import com.shoebill.supplier.SupplierResponse.ErrorCategory;
-import com.shoebill.supplier.SupplierResponse.ImpactScope;
+import com.shoebill.supplier.dto.SupplierResponse.ErrorCategory;
+import com.shoebill.supplier.dto.SupplierResponse.ImpactScope;
 import com.shoebill.supplier.internal.extension.ExtensionModels.UpstreamErrorResult;
 import java.net.http.HttpHeaders;
 import java.time.Duration;

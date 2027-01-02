@@ -17,6 +17,11 @@ public final class SettingsDtos {
             @JsonProperty("default_user_queue_limit") Long defaultUserQueueLimit,
             @JsonProperty("non_cancellable_hard_cap_seconds") Long nonCancellableHardCapSeconds,
             @JsonProperty("starvation_protect_seconds") Long starvationProtectSeconds,
+            @JsonProperty("max_attempts") Integer maxAttempts,
+            @JsonProperty("affinity_ttl_seconds") Long affinityTtlSeconds,
+            @JsonProperty("account_429_cooldown_seconds") Long account429CooldownSeconds,
+            @JsonProperty("account_unhealthy_threshold") Integer accountUnhealthyThreshold,
+            @JsonProperty("account_probe_interval_seconds") Long accountProbeIntervalSeconds,
             String instanceId,
             boolean adminTokenConfigured
     ) {}

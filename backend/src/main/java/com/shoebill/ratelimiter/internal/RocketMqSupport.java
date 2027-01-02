@@ -1,6 +1,6 @@
 package com.shoebill.ratelimiter.internal;
 
-import com.shoebill.ratelimiter.RateLimiterRuntimeConfig;
+import com.shoebill.ratelimiter.dto.RateLimiterRuntimeConfig;
 import java.nio.charset.StandardCharsets;
 import org.apache.rocketmq.client.apis.ClientConfiguration;
 import org.apache.rocketmq.client.apis.ClientConfigurationBuilder;
@@ -13,6 +13,11 @@ import org.apache.rocketmq.client.apis.producer.SendReceipt;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * RocketMQ 客户端支撑组件。
+ * 统一初始化 ClientServiceProvider、ClientConfiguration（端点、SSL、可选 AK/SK 静态凭证）及绑定等待主 Topic 的 Producer，
+ * 封装携带 LiteTopic 与 Tag 的 Lite 消息发送，供排队入队与 LitePushConsumer 构建复用。
+ */
 final class RocketMqSupport {
 
     private static final Logger log = LoggerFactory.getLogger(RocketMqSupport.class);
@@ -49,6 +54,7 @@ final class RocketMqSupport {
         return clientConfig;
     }
 
+    /** 向父 Topic 下的指定 LiteTopic 同步发送一条带标签的 JSON 等待消息。 */
     SendReceipt sendLite(String parentTopic, String liteTopic, String tag, String jsonBody) throws ClientException {
         Message message = provider.newMessageBuilder()
                 .setTopic(parentTopic)

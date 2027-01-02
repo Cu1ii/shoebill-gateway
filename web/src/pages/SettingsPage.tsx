@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { gatewayApi, GatewayClientError } from '@/api/client';
 import type { GatewaySettings } from '@/api/types';
@@ -28,6 +29,11 @@ interface SettingsDraft {
   default_user_queue_limit: number | null;
   non_cancellable_hard_cap_seconds: number | null;
   starvation_protect_seconds: number | null;
+  max_attempts: number | null;
+  affinity_ttl_seconds: number | null;
+  account_429_cooldown_seconds: number | null;
+  account_unhealthy_threshold: number | null;
+  account_probe_interval_seconds: number | null;
 }
 
 function toDraft(settings: GatewaySettings): SettingsDraft {
@@ -40,6 +46,11 @@ function toDraft(settings: GatewaySettings): SettingsDraft {
     default_user_queue_limit: settings.default_user_queue_limit,
     non_cancellable_hard_cap_seconds: settings.non_cancellable_hard_cap_seconds,
     starvation_protect_seconds: settings.starvation_protect_seconds,
+    max_attempts: settings.max_attempts,
+    affinity_ttl_seconds: settings.affinity_ttl_seconds,
+    account_429_cooldown_seconds: settings.account_429_cooldown_seconds,
+    account_unhealthy_threshold: settings.account_unhealthy_threshold,
+    account_probe_interval_seconds: settings.account_probe_interval_seconds,
   };
 }
 
@@ -129,15 +140,10 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
       setSettings(data);
       setDraft(toDraft(data));
     } catch (err) {
-      if (err instanceof GatewayClientError && (err.status === 401 || err.status === 503)) {
-        setLoadError(
-          err.status === 401
-            ? '管理接口鉴权未通过（401 #100002），请配置有效的 ADMIN_TOKEN 后重试。'
-            : '基础设施依赖暂不可用（503 #500001），网关已按 Fail-Closed 拒绝请求。',
-        );
-      } else {
-        setLoadError(err instanceof Error ? err.message : '加载系统设置失败');
+      if (err instanceof GatewayClientError && (err.status === 401 || err.code === '500001')) {
+        return;
       }
+      setLoadError(err instanceof Error ? err.message : '加载系统设置失败');
     } finally {
       setLoading(false);
     }
@@ -179,6 +185,26 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
     if (!isPositiveInt(draft.non_cancellable_hard_cap_seconds)) {
       next.non_cancellable_hard_cap_seconds = '须为 ≥ 1 秒的整数';
     }
+    if (
+      draft.max_attempts === null ||
+      !Number.isInteger(draft.max_attempts) ||
+      draft.max_attempts < 1 ||
+      draft.max_attempts > 10
+    ) {
+      next.max_attempts = '范围须为 1 ~ 10 的整数';
+    }
+    if (!isPositiveInt(draft.affinity_ttl_seconds)) {
+      next.affinity_ttl_seconds = '须为 ≥ 1 秒的整数';
+    }
+    if (!isPositiveInt(draft.account_429_cooldown_seconds)) {
+      next.account_429_cooldown_seconds = '须为 ≥ 1 秒的整数';
+    }
+    if (!isPositiveInt(draft.account_unhealthy_threshold)) {
+      next.account_unhealthy_threshold = '须为 ≥ 1 次的整数';
+    }
+    if (!isPositiveInt(draft.account_probe_interval_seconds)) {
+      next.account_probe_interval_seconds = '须为 ≥ 1 秒的整数';
+    }
     return next;
   }, [draft]);
 
@@ -193,7 +219,12 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
       settings.default_max_wait_seconds !== draft.default_max_wait_seconds ||
       settings.default_user_queue_limit !== draft.default_user_queue_limit ||
       settings.non_cancellable_hard_cap_seconds !== draft.non_cancellable_hard_cap_seconds ||
-      settings.starvation_protect_seconds !== draft.starvation_protect_seconds
+      settings.starvation_protect_seconds !== draft.starvation_protect_seconds ||
+      settings.max_attempts !== draft.max_attempts ||
+      settings.affinity_ttl_seconds !== draft.affinity_ttl_seconds ||
+      settings.account_429_cooldown_seconds !== draft.account_429_cooldown_seconds ||
+      settings.account_unhealthy_threshold !== draft.account_unhealthy_threshold ||
+      settings.account_probe_interval_seconds !== draft.account_probe_interval_seconds
     );
   }, [settings, draft]);
 
@@ -210,17 +241,23 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
       draft.default_max_wait_seconds === null ||
       draft.default_user_queue_limit === null ||
       draft.non_cancellable_hard_cap_seconds === null ||
-      draft.starvation_protect_seconds === null
+      draft.starvation_protect_seconds === null ||
+      draft.max_attempts === null ||
+      draft.affinity_ttl_seconds === null ||
+      draft.account_429_cooldown_seconds === null ||
+      draft.account_unhealthy_threshold === null ||
+      draft.account_probe_interval_seconds === null
     ) {
       pushToast({
         tone: 'warning',
         title: '参数校验未通过 (400 #400001)',
-        detail: '请修正标红字段后再保存（注意 max_wait_seconds 须为 1~600 秒）。',
+        detail: '请修正标红字段后再保存（注意 max_wait_seconds 须为 1~600 秒，max_attempts 须为 1~10 次）。',
       });
       return;
     }
     setSaving(true);
     try {
+      // 严格白名单组装 13 个设置字段：后端 @JsonIgnoreProperties(ignoreUnknown = false)，严禁带出 instanceId / adminTokenConfigured
       const patch: Partial<GatewaySettings> = {
         service_qps_limit: draft.service_qps_limit,
         grafana_embed_url: draft.grafana_embed_url.trim(),
@@ -230,31 +267,32 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
         default_user_queue_limit: draft.default_user_queue_limit,
         non_cancellable_hard_cap_seconds: draft.non_cancellable_hard_cap_seconds,
         starvation_protect_seconds: draft.starvation_protect_seconds,
+        max_attempts: draft.max_attempts,
+        affinity_ttl_seconds: draft.affinity_ttl_seconds,
+        account_429_cooldown_seconds: draft.account_429_cooldown_seconds,
+        account_unhealthy_threshold: draft.account_unhealthy_threshold,
+        account_probe_interval_seconds: draft.account_probe_interval_seconds,
       };
       const saved = await gatewayApi.updateSettings(patch);
       setSettings(saved);
       setDraft(toDraft(saved));
       pushToast({
         tone: 'success',
-        title: '已保存全部 8 项白名单设置',
+        title: '已保存全部 13 项白名单设置',
         detail: '已广播热更新至全部网关实例（shoebill:pubsub:config_reload）',
       });
     } catch (err) {
-      if (err instanceof GatewayClientError) {
-        if (err.status !== 401 && err.status !== 503) {
-          pushToast({
-            tone: 'danger',
-            title: `保存失败（HTTP ${err.status} · #${err.code}）`,
-            detail: err.message,
-          });
-        }
-      } else {
-        pushToast({
-          tone: 'danger',
-          title: '保存失败',
-          detail: err instanceof Error ? err.message : '网络请求异常，请稍后重试',
-        });
+      if (err instanceof GatewayClientError && (err.status === 401 || err.code === '500001')) {
+        return;
       }
+      pushToast({
+        tone: 'danger',
+        title:
+          err instanceof GatewayClientError
+            ? `保存失败（HTTP ${err.status} · #${err.code}）`
+            : '保存失败',
+        detail: err instanceof Error ? err.message : '网络请求异常，请稍后重试',
+      });
     } finally {
       setSaving(false);
     }
@@ -532,6 +570,83 @@ export function SettingsPage({ onOpenTokenModal }: { onOpenTokenModal: () => voi
               error={errors.non_cancellable_hard_cap_seconds}
               hint="supports_cancel=false（默认硬上限 600 秒）：上游在客户端断开/超时后最多再等待此时长即强制掐断并释放并发租约。"
             />
+          </CardBody>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-ink-secondary" aria-hidden="true" />
+              <CardTitle>路由调度与账号容错（SUB-001）</CardTitle>
+            </div>
+            <Badge size="sm" mono>
+              Routing &amp; Failover
+            </Badge>
+          </CardHeader>
+          <CardBody className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <NumericSettingField
+                id="max_attempts"
+                label="单请求最大尝试次数"
+                settingKey="max_attempts"
+                value={draft?.max_attempts ?? null}
+                onChange={(v) => updateField('max_attempts', v)}
+                unit="次"
+                min={1}
+                max={10}
+                disabled={loading || !draft}
+                error={errors.max_attempts}
+                hint="单个请求跨账号/供应商允许的最大尝试总次数（含首次），整数范围 1 ~ 10（默认 3 次）。"
+              />
+              <NumericSettingField
+                id="affinity_ttl_seconds"
+                label="负载亲和 TTL"
+                settingKey="affinity_ttl_seconds"
+                value={draft?.affinity_ttl_seconds ?? null}
+                onChange={(v) => updateField('affinity_ttl_seconds', v)}
+                unit="秒"
+                min={1}
+                disabled={loading || !draft}
+                error={errors.affinity_ttl_seconds}
+                hint="同一会话/缓存亲和键优先粘滞至同一上游账号的保留时长，整数 ≥ 1 秒（默认 300 秒）。"
+              />
+              <NumericSettingField
+                id="account_429_cooldown_seconds"
+                label="账号级 429 冷却时长"
+                settingKey="account_429_cooldown_seconds"
+                value={draft?.account_429_cooldown_seconds ?? null}
+                onChange={(v) => updateField('account_429_cooldown_seconds', v)}
+                unit="秒"
+                min={1}
+                disabled={loading || !draft}
+                error={errors.account_429_cooldown_seconds}
+                hint="上游账号触发 429 后进入 COOLDOWN 的冷却窗口时长，整数 ≥ 1 秒（默认 60 秒）。"
+              />
+              <NumericSettingField
+                id="account_unhealthy_threshold"
+                label="连续失败不健康阈值"
+                settingKey="account_unhealthy_threshold"
+                value={draft?.account_unhealthy_threshold ?? null}
+                onChange={(v) => updateField('account_unhealthy_threshold', v)}
+                unit="次"
+                min={1}
+                disabled={loading || !draft}
+                error={errors.account_unhealthy_threshold}
+                hint="账号连续请求失败达到该次数后标记为 UNHEALTHY 并暂停调度，整数 ≥ 1 次（默认 3 次）。"
+              />
+              <NumericSettingField
+                id="account_probe_interval_seconds"
+                label="健康恢复探测间隔"
+                settingKey="account_probe_interval_seconds"
+                value={draft?.account_probe_interval_seconds ?? null}
+                onChange={(v) => updateField('account_probe_interval_seconds', v)}
+                unit="秒"
+                min={1}
+                disabled={loading || !draft}
+                error={errors.account_probe_interval_seconds}
+                hint="UNHEALTHY / 冷却账号进行后台健康恢复探测（PROBING）的时间间隔，整数 ≥ 1 秒（默认 30 秒）。"
+              />
+            </div>
           </CardBody>
         </Card>
       </section>

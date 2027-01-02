@@ -3,7 +3,7 @@ package com.shoebill.supplier.internal.extension;
 import com.alibaba.cola.extension.Extension;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.shoebill.supplier.SupplierResponse;
+import com.shoebill.supplier.dto.SupplierResponse;
 import com.shoebill.supplier.internal.extension.ExtensionModels.UpstreamErrorResult;
 import com.shoebill.supplier.internal.extension.ExtensionModels.UpstreamInvokeContext;
 import com.shoebill.supplier.internal.extension.ExtensionModels.UpstreamParseState;

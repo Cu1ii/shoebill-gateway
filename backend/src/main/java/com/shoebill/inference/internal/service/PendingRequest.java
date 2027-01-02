@@ -1,9 +1,18 @@
 package com.shoebill.inference.internal.service;
 
-import com.shoebill.ratelimiter.LeaseHandle;
+import com.shoebill.ratelimiter.dto.LeaseHandle;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
+/**
+ * 单个在途准入请求的本地上下文与状态载体，跟踪排队/运行状态、租约句柄、当前路由选择、重试次数与排队定时器。
+ * <p>核心不变量：</p>
+ * <ul>
+ *   <li>本地状态通过 {@link AtomicReference} 的 CAS 操作迁移：QUEUED 可原子流转至 RUNNING、CANCELLED 或 TIMED_OUT，
+ *       RUNNING 在故障转移重新排队时可流转回 QUEUED，避免超时、取消与放行并发触发重复副作用。</li>
+ *   <li>排队超时、排队取消与上游启动动作均委托给外部注册的回调处理器执行；排队定时器在请求结束时统一取消。</li>
+ * </ul>
+ */
 public class PendingRequest {
 
     public enum LocalState {
@@ -75,6 +84,7 @@ public class PendingRequest {
         return state.compareAndSet(LocalState.RUNNING, LocalState.QUEUED);
     }
 
+    /** 仅当当前处于 QUEUED 时原子迁移到指定终态（CANCELLED 或 TIMED_OUT），保证排队终态回调只执行一次。 */
     public boolean tryTransitionQueuedTo(LocalState terminal) {
         return state.compareAndSet(LocalState.QUEUED, terminal);
     }

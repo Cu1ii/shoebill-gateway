@@ -2,8 +2,8 @@ package com.shoebill.identity.internal.service;
 
 import com.shoebill.common.pubsub.ConfigReloadBroadcaster;
 import com.shoebill.common.util.CodeGenerator;
-import com.shoebill.identity.AuthenticatedPrincipal;
-import com.shoebill.identity.UserIdentityView;
+import com.shoebill.identity.dto.AuthenticatedPrincipal;
+import com.shoebill.identity.dto.UserIdentityView;
 import com.shoebill.identity.internal.entity.ApiKeyRow;
 import com.shoebill.identity.internal.entity.UserRow;
 import com.shoebill.identity.internal.mapper.ApiKeyMapper;
@@ -20,6 +20,17 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+/**
+ * 身份认证与用户目录的内存快照存储，支撑网关链路的低延迟无锁读与热加载。
+ * <p>不变量与一致性保障：</p>
+ * <ul>
+ *   <li><b>不可变快照</b>：快照内索引通过 {@code Map.copyOf} 防御性拷贝为不可变 Map，读写线程通过 {@link AtomicReference} 原子切换，读操作无锁；</li>
+ *   <li><b>索引过滤规则</b>：{@code byKeyHash} 仅收录状态为 {@code active} 且所属用户存在的 Key（键为 SHA-256 哈希，不存明文），
+ *       但鉴权时仍会二次校验用户状态；{@code usersById} 收录全部用户（含 disabled）供目录查询；</li>
+ *   <li><b>多级热加载机制</b>：启动初始化加载 + 本地写操作 {@code publishReload} 立即刷新并经 {@link ConfigReloadBroadcaster} 广播 +
+ *       监听远端广播重载 + 默认 30 秒指纹（fingerprint）比对兜底重载；重建过程由 {@code rebuildLock} 对应的同步锁串行化。</li>
+ * </ul>
+ */
 @Component
 public class IdentitySnapshotStore implements SmartInitializingSingleton {
 
@@ -63,6 +74,7 @@ public class IdentitySnapshotStore implements SmartInitializingSingleton {
         }
     }
 
+    /** 先重建本地快照，再通过广播发布变更键与新快照指纹，通知其他节点热加载。 */
     public void publishReload(String changedKeys, long targetId) {
         reloadNow();
         Snapshot snap = current.get();
@@ -125,6 +137,9 @@ public class IdentitySnapshotStore implements SmartInitializingSingleton {
         return new Snapshot(usersById, byKeyHash, CodeGenerator.sha256Hex(fp.toString()), version);
     }
 
+    /**
+     * 不可变身份快照，包含按用户 ID 索引的全部用户、按 Key SHA-256 哈希索引的 active 主体映射、内容指纹与版本号。
+     */
     public record Snapshot(
             Map<Long, UserIdentityView> usersById,
             Map<String, AuthenticatedPrincipal> byKeyHash,

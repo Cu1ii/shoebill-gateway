@@ -1,6 +1,6 @@
 package com.shoebill.ratelimiter.internal;
 
-import com.shoebill.ratelimiter.LeaseHandle;
+import com.shoebill.ratelimiter.dto.LeaseHandle;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +13,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * 正式租约心跳续租器。
+ * 维护本实例活跃的正式租约集合，由单线程守护定时器按固定周期触发批量续租，调用
+ * {@code renew_leases.lua} 原子刷新用户并发与分组并发 ZSet 中的过期时间戳分数，防止长请求租约被误淘汰。
+ * 单批最多处理 500 对租约，并对 Redis Key 去重后传递 1-based 下标引用，降低网络与序列化开销。
+ */
 final class LeaseHeartbeat {
 
     private static final Logger log = LoggerFactory.getLogger(LeaseHeartbeat.class);
@@ -56,6 +62,9 @@ final class LeaseHeartbeat {
         }
     }
 
+    /**
+     * 按 500 条为上限分批执行租约续期 Lua 脚本，返回成功续期的租约记录数。
+     */
     int renewBatch(List<LeaseHandle> handles) {
         if (handles == null || handles.isEmpty()) {
             return 0;

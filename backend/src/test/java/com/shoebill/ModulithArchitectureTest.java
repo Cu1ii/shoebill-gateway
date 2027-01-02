@@ -1,7 +1,7 @@
 package com.shoebill;
 
 import com.shoebill.common.config.ShoebillProperties;
-import com.shoebill.ratelimiter.RateLimiterFacade;
+import com.shoebill.ratelimiter.api.RateLimiterFacade;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.nio.charset.StandardCharsets;

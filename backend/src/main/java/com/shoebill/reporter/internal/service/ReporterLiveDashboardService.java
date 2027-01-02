@@ -1,23 +1,23 @@
 package com.shoebill.reporter.internal.service;
 
 import com.shoebill.common.util.TimeFormats;
-import com.shoebill.consumption.ConsumptionQueryApi;
-import com.shoebill.consumption.ConsumptionQueryApi.RecordSummaryRow;
-import com.shoebill.ratelimiter.CapacityMath;
-import com.shoebill.ratelimiter.RateLimiterFacade;
-import com.shoebill.reporter.ActiveSlotSnapshot;
-import com.shoebill.reporter.ShoebillReporter;
+import com.shoebill.consumption.api.ConsumptionQueryApi;
+import com.shoebill.consumption.api.ConsumptionQueryApi.RecordSummaryRow;
+import com.shoebill.ratelimiter.api.CapacityMath;
+import com.shoebill.ratelimiter.api.RateLimiterFacade;
+import com.shoebill.reporter.dto.ActiveSlotSnapshot;
+import com.shoebill.reporter.api.ShoebillReporter;
 import com.shoebill.reporter.internal.admin.ReporterDtos.DashboardGroupSlice;
 import com.shoebill.reporter.internal.admin.ReporterDtos.DashboardKpiSummary;
 import com.shoebill.reporter.internal.admin.ReporterDtos.DashboardLiveResponse;
 import com.shoebill.reporter.internal.admin.ReporterDtos.DashboardModelLive;
 import com.shoebill.reporter.internal.admin.ReporterDtos.DashboardTrendPoint;
 import com.shoebill.reporter.internal.admin.ReporterDtos.DashboardUserLiveRow;
-import com.shoebill.resourcegroup.GroupModelPolicyView;
-import com.shoebill.resourcegroup.ResourceGroupApi;
-import com.shoebill.settings.SettingsApi;
-import com.shoebill.supplier.SupplierCatalogApi;
-import com.shoebill.supplier.SupplierModelView;
+import com.shoebill.resourcegroup.dto.GroupModelPolicyView;
+import com.shoebill.resourcegroup.api.ResourceGroupApi;
+import com.shoebill.settings.api.SettingsApi;
+import com.shoebill.supplier.api.SupplierCatalogApi;
+import com.shoebill.supplier.dto.SupplierModelView;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -32,6 +32,10 @@ import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
+/**
+ * 实况看板聚合服务，融合消费记录、实时容量/降容因子、活跃槽位与限流状态生成 KPI、趋势、模型及用户视图。
+ * 在限流或查询依赖异常时进行降级标记并尽量返回可用数据。
+ */
 @Service
 public class ReporterLiveDashboardService {
 
@@ -62,6 +66,9 @@ public class ReporterLiveDashboardService {
         this.rateLimiterProvider = rateLimiterProvider;
     }
 
+    /**
+     * 聚合指定窗口的 KPI、趋势、模型容量与用户实时状态，并与前一等长窗口对比。
+     */
     public DashboardLiveResponse getLiveDashboard(Long modelIdFilter, Long groupIdFilter, String window) {
         LocalDateTime now = TimeFormats.now();
         WindowSpec spec = resolveWindow(window);

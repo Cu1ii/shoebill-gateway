@@ -1,14 +1,14 @@
 package com.shoebill.reporter.internal.service;
 
 import com.shoebill.common.config.ShoebillProperties;
-import com.shoebill.ratelimiter.CapacityMath;
-import com.shoebill.ratelimiter.RateLimiterFacade;
-import com.shoebill.reporter.CapacityGaugeRow;
-import com.shoebill.reporter.ShoebillReporter;
-import com.shoebill.resourcegroup.GroupModelPolicyView;
-import com.shoebill.resourcegroup.ResourceGroupApi;
-import com.shoebill.supplier.SupplierCatalogApi;
-import com.shoebill.supplier.SupplierModelView;
+import com.shoebill.ratelimiter.api.CapacityMath;
+import com.shoebill.ratelimiter.api.RateLimiterFacade;
+import com.shoebill.reporter.dto.CapacityGaugeRow;
+import com.shoebill.reporter.api.ShoebillReporter;
+import com.shoebill.resourcegroup.dto.GroupModelPolicyView;
+import com.shoebill.resourcegroup.api.ResourceGroupApi;
+import com.shoebill.supplier.api.SupplierCatalogApi;
+import com.shoebill.supplier.dto.SupplierModelView;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,6 +20,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+/**
+ * 容量定期同步任务，周期性汇总模型与资源组的配置、可用、活跃并发及实时排队数并刷新上报容量指标。
+ */
 @Component
 public class CapacitySyncTask {
 
@@ -45,6 +48,9 @@ public class CapacitySyncTask {
         this.properties = properties;
     }
 
+    /**
+     * 每 2 秒同步一次容量快照；限流器未就绪时跳过，单轮异常仅记录告警不影响后续周期。
+     */
     @Scheduled(fixedDelay = 2000L)
     public void syncCapacityGauges() {
         RateLimiterFacade rateLimiterFacade = rateLimiterProvider.getIfAvailable();

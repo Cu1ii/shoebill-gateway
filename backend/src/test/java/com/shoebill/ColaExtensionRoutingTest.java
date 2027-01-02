@@ -9,12 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.alibaba.cola.extension.BizScenario;
 import com.alibaba.cola.extension.ExtensionExecutor;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shoebill.supplier.AuthType;
-import com.shoebill.supplier.BillingMode;
-import com.shoebill.supplier.ClientProtocol;
-import com.shoebill.supplier.CredentialStatus;
-import com.shoebill.supplier.SupplierResponse;
-import com.shoebill.supplier.UpstreamProtocol;
+import com.shoebill.supplier.dto.AuthType;
+import com.shoebill.supplier.dto.BillingMode;
+import com.shoebill.supplier.dto.ClientProtocol;
+import com.shoebill.supplier.dto.CredentialStatus;
+import com.shoebill.supplier.dto.SupplierResponse;
+import com.shoebill.supplier.dto.UpstreamProtocol;
 import com.shoebill.supplier.internal.extension.ApiKeyCredentialAuthExt;
 import com.shoebill.supplier.internal.extension.CredentialAuthExtPt;
 import com.shoebill.supplier.internal.extension.DefaultEntitlementObserveExt;
@@ -78,7 +78,7 @@ class ColaExtensionRoutingTest {
                     "sk-test-123", null, null, null, 1L, CredentialStatus.VALID);
             AccountRecord acc = new AccountRecord(1L, "acc_1", 1L, "sup_1", BillingMode.PAY_AS_YOU_GO,
                     UpstreamProtocol.OPENAI_CHAT, "a1", null, AuthType.API_KEY, "sup_1",
-                    100, 100, null, com.shoebill.supplier.AccountHealthStatus.AVAILABLE, null, 0, BigDecimal.ZERO, "active");
+                    100, 100, null, com.shoebill.supplier.dto.AccountHealthStatus.AVAILABLE, null, 0, BigDecimal.ZERO, "active");
             authExt.applyAuth(new CredentialAuthContext(prov, acc, cred, reqBuilder));
             assertEquals("Bearer sk-test-123", reqBuilder.build().headers().firstValue("Authorization").orElse(""));
 

@@ -6,12 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shoebill.consumption.PricingCalculator;
+import com.shoebill.consumption.api.PricingCalculator;
 import com.shoebill.supplier.internal.extension.SupplierSseLineSubscriber;
 import com.shoebill.inference.internal.service.TokenEstimator;
 import com.shoebill.inference.internal.service.TokenUsageParser;
 import com.shoebill.inference.internal.service.TokenUsageParser.ParsedUsage;
-import com.shoebill.ratelimiter.CapacityMath;
+import com.shoebill.ratelimiter.api.CapacityMath;
 import java.math.BigDecimal;
 import java.net.http.HttpHeaders;
 import java.util.ArrayList;

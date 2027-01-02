@@ -23,6 +23,13 @@ import org.redisson.client.codec.StringCodec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * LiteTopic 订阅管理器。
+ * 负责 RocketMQ LitePushConsumer 的选择性订阅（liteSelective）生命周期管理：按需订阅、空闲超时退订、
+ * 触发 Lite 订阅配额上限时按最久未活跃顺序淘汰空闲订阅并重试。
+ * 同时借助 Redisson RTopic（liteActiveChannel）广播/接收 {@code lite_active} 消息实现跨实例协同订阅，
+ * 并提供定期 reconcile 对账兜底，兼顾降低无效消费与避免漏订阅。
+ */
 final class LiteSubscriptionManager {
 
     private static final Logger log = LoggerFactory.getLogger(LiteSubscriptionManager.class);
@@ -72,6 +79,9 @@ final class LiteSubscriptionManager {
         }
     }
 
+    /**
+     * 确保当前实例已订阅指定 LiteTopic；配额超限时尝试淘汰一个最久空闲的非本地活跃订阅后重试一次。
+     */
     void ensureSubscribed(String liteTopic) throws ClientException {
         if (liteTopic == null || liteTopic.isBlank()) {
             return;
@@ -131,6 +141,9 @@ final class LiteSubscriptionManager {
         }
     }
 
+    /**
+     * 结合本地排队 LiteTopic 与活跃主题集合进行订阅对账，并广播兜底活跃消息防止跨实例订阅遗漏。
+     */
     void reconcile(List<String> localQueuedLiteTopics) {
         Set<String> active = new HashSet<>();
         if (localQueuedLiteTopics != null) {

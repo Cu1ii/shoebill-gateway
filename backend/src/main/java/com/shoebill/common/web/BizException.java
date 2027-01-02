@@ -2,6 +2,11 @@ package com.shoebill.common.web;
 
 import java.math.BigDecimal;
 
+/**
+ * 业务异常，封装期望返回给客户端的 HTTP 状态码、6 位业务错误码及公开提示信息。
+ * 可额外携带额度不足场景的剩余配额与重置时间；由全局异常处理器转换为 {@link ApiErrorResponse}，
+ * 其中 {@code publicMessage} 会同时作为异常消息并直接暴露给调用方，不应包含内部敏感信息。
+ */
 public class BizException extends RuntimeException {
     private final int httpStatus;
     private final String code;

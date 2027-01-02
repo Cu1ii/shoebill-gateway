@@ -92,6 +92,12 @@ export function DashboardPage({
     return () => window.clearInterval(timer);
   }, [paused, loadLive]);
 
+  const modelById = React.useMemo(() => {
+    const map = new Map<number, ModelConfig>();
+    modelsMeta.forEach((m) => map.set(m.id, m));
+    return map;
+  }, [modelsMeta]);
+
   const grafanaIframeSrc = React.useMemo(() => {
     const raw = live?.grafanaEmbedUrl?.trim() ?? '';
     if (!raw) return '';
@@ -199,7 +205,10 @@ export function DashboardPage({
                 className="min-w-[156px]"
                 options={[
                   { value: 'all', label: '全部模型' },
-                  ...modelsMeta.map((m) => ({ value: String(m.id), label: m.modelCode })),
+                  ...modelsMeta.map((m) => ({
+                    value: String(m.id),
+                    label: `${m.providerName} · ${m.modelCode}`,
+                  })),
                 ]}
               />
             </div>
@@ -525,7 +534,11 @@ export function DashboardPage({
                 className="space-y-2 rounded-md border border-border-subtle bg-subtle/60 p-3"
               >
                 <ConcurrencyGauge
-                  modelCode={m.modelCode}
+                  modelCode={
+                    modelById.get(m.modelId)
+                      ? `${modelById.get(m.modelId)?.providerName} · ${m.modelCode}`
+                      : m.modelCode
+                  }
                   activeConc={m.activeConc}
                   availableConc={m.availableConc}
                   configuredConc={m.configuredConc}
@@ -534,6 +547,14 @@ export function DashboardPage({
                   queuedCount={m.queuedCount}
                 />
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {modelById.get(m.modelId)?.supplierModelCode && (
+                    <span
+                      className="sb-tabular-mono rounded-xs border border-border-subtle bg-surface px-2 py-0.5 text-2xs text-ink-muted"
+                      title="上游供应商模型编码"
+                    >
+                      upstream: {modelById.get(m.modelId)?.supplierModelCode}
+                    </span>
+                  )}
                   {m.groups.map((g) => (
                     <span
                       key={g.groupId}
@@ -576,6 +597,7 @@ export function DashboardPage({
             </thead>
             <tbody className="divide-y divide-border-subtle text-sm">
               {(live?.users ?? []).map((row) => {
+                const modelMeta = modelById.get(row.modelId);
                 const concPct =
                   row.userConcurrencyLimit > 0
                     ? Math.min(100, (row.activeConcurrency / row.userConcurrencyLimit) * 100)
@@ -598,8 +620,20 @@ export function DashboardPage({
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-ink-secondary">{row.groupName}</td>
-                    <td className="sb-tabular-mono px-4 py-2.5 text-xs text-ink">
-                      {row.modelCode}
+                    <td className="px-4 py-2.5">
+                      <div className="sb-tabular-mono text-xs text-ink">{row.modelCode}</div>
+                      {modelMeta && (
+                        <div
+                          className="mt-0.5 flex flex-wrap items-center gap-1.5 text-2xs text-ink-muted"
+                          title={modelMeta.supplierModelCode}
+                        >
+                          <span>{modelMeta.providerName}</span>
+                          {modelMeta.supplierModelCode &&
+                            modelMeta.supplierModelCode !== row.modelCode && (
+                              <span className="sb-tabular-mono">· {modelMeta.supplierModelCode}</span>
+                            )}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2.5">

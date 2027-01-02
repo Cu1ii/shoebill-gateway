@@ -1,13 +1,13 @@
 package com.shoebill.supplier.internal.service;
 
 import com.shoebill.common.util.CodeGenerator;
-import com.shoebill.supplier.AccountHealthStatus;
-import com.shoebill.supplier.AuthType;
-import com.shoebill.supplier.BillingMode;
-import com.shoebill.supplier.CredentialStatus;
-import com.shoebill.supplier.ProviderAccountSummary;
-import com.shoebill.supplier.SupplierModelView;
-import com.shoebill.supplier.UpstreamProtocol;
+import com.shoebill.supplier.dto.AccountHealthStatus;
+import com.shoebill.supplier.dto.AuthType;
+import com.shoebill.supplier.dto.BillingMode;
+import com.shoebill.supplier.dto.CredentialStatus;
+import com.shoebill.supplier.dto.ProviderAccountSummary;
+import com.shoebill.supplier.dto.SupplierModelView;
+import com.shoebill.supplier.dto.UpstreamProtocol;
 import com.shoebill.supplier.internal.crypto.CredentialCipher;
 import com.shoebill.supplier.internal.mapper.ModelMapper;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;

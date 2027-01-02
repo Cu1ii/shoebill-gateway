@@ -15,6 +15,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 消费与额度管理端控制器，挂载于 {@code /admin/api}：
+ * 提供用量明细分页查询、单次请求尝试结算明细、账号配额多维看板、
+ * 消费多维聚合分析，以及待对账列表查询与人工对账核销入口。
+ */
 @RestController
 @RequestMapping("/admin/api")
 public class ConsumptionAdminController {

@@ -1,10 +1,10 @@
 package com.shoebill.supplier.internal.service;
 
 import com.shoebill.common.util.TimeFormats;
-import com.shoebill.settings.SettingsApi;
-import com.shoebill.supplier.AccountHealthStatus;
-import com.shoebill.supplier.UpstreamEntitlementSyncAdapter;
-import com.shoebill.supplier.UpstreamEntitlementSyncAdapter.EntitlementObservation;
+import com.shoebill.settings.api.SettingsApi;
+import com.shoebill.supplier.dto.AccountHealthStatus;
+import com.shoebill.supplier.api.UpstreamEntitlementSyncAdapter;
+import com.shoebill.supplier.api.UpstreamEntitlementSyncAdapter.EntitlementObservation;
 import com.shoebill.supplier.internal.crypto.CredentialCipher;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.ProviderMapper;
@@ -22,6 +22,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+/**
+ * 供应商池与账务定时维护任务，按固定间隔（15 秒 fixedDelay，上一轮结束后计时）串行执行后台维护。
+ * 每轮依次执行：刷写余额变更日志、对账供应商余额、探测并恢复冷却到期的账号、运行凭证刷新补偿扫描。
+ * 冷却/异常/额度耗尽账号到期后被置为 {@code PROBING}，若存在匹配上游协议的权益同步适配器则受控拉取并落库权益窗口
+ * （单个适配器异常仅告警不中断恢复），随后清除作用域异常状态并恢复为 {@code AVAILABLE}；人工停用账号不参与自动恢复。
+ * 整轮异常在顶层捕获并记录告警，避免单次维护失败中断后续调度。
+ */
 @Component
 public class SupplierPoolMaintenanceTask {
 

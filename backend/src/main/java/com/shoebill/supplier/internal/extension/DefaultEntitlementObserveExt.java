@@ -1,7 +1,7 @@
 package com.shoebill.supplier.internal.extension;
 
 import com.alibaba.cola.extension.Extension;
-import com.shoebill.supplier.UpstreamEntitlementSyncAdapter.EntitlementObservation;
+import com.shoebill.supplier.api.UpstreamEntitlementSyncAdapter.EntitlementObservation;
 import com.shoebill.supplier.internal.extension.ExtensionModels.EntitlementObserveContext;
 import java.util.List;
 

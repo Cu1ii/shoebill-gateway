@@ -1,15 +1,15 @@
 package com.shoebill.supplier.internal.service;
 
 import com.shoebill.common.util.CodeGenerator;
-import com.shoebill.supplier.AccountHealthStatus;
-import com.shoebill.supplier.AcquiredResourceHandle;
-import com.shoebill.supplier.BillingMode;
-import com.shoebill.supplier.ProviderAccountSummary;
-import com.shoebill.supplier.SupplierCatalogApi;
-import com.shoebill.supplier.SupplierModelView;
-import com.shoebill.supplier.SupplierPoolApi;
-import com.shoebill.supplier.SupplierPricing;
-import com.shoebill.supplier.UpstreamAccountCandidate;
+import com.shoebill.supplier.dto.AccountHealthStatus;
+import com.shoebill.supplier.dto.AcquiredResourceHandle;
+import com.shoebill.supplier.dto.BillingMode;
+import com.shoebill.supplier.dto.ProviderAccountSummary;
+import com.shoebill.supplier.api.SupplierCatalogApi;
+import com.shoebill.supplier.dto.SupplierModelView;
+import com.shoebill.supplier.api.SupplierPoolApi;
+import com.shoebill.supplier.dto.SupplierPricing;
+import com.shoebill.supplier.dto.UpstreamAccountCandidate;
 import com.shoebill.supplier.internal.service.SupplierBalanceService.BalanceOpResult;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.AccountRecord;
 import com.shoebill.supplier.internal.service.SupplierReadRepository.CredentialMeta;
@@ -23,6 +23,14 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
 
+/**
+ * 供应商目录查询与资源池调度实现，对外提供模型/价格查询、候选账号筛选、预估费用计算以及资源的获取与释放。
+ * 候选筛选与资源获取均按需读取仓储数据（{@link #reloadNow()} 为兼容保留的空操作），并依次复核人工启停、凭证有效性、
+ * 共享健康/冷却状态、权益或余额作用域耗尽状态、实时账号并发上限及按量付费余额可用性。
+ * 并发与幂等：获取资源先通过 {@link SupplierHealthStore#tryIncrementAccountConcurrency} 原子占用并发，再按预估 API 成本预留余额；
+ * 预留失败会回滚并发计数，余额不足或暂停时同步标记作用域状态。reservationId 与作用域/属主的映射保存在进程内
+ * {@link ConcurrentHashMap} 中（非分布式共享）；释放时减少并发计数，仅在 {@code confirmNoCost=true} 时释放余额预留。
+ */
 @Service
 public class SupplierPoolAndCatalogService implements SupplierCatalogApi, SupplierPoolApi {
 
@@ -204,6 +212,10 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
         return apiCost.multiply(mult).setScale(6, RoundingMode.CEILING);
     }
 
+    /**
+     * 为单次上游尝试占用指定账号资源：复核可用性后原子增加账号并发，并在按量付费场景预留预估 API 费用。
+     * 任一步骤失败均返回带原因码的失败句柄且不遗留并发占用；成功返回的 reservationId 用于后续归属校验与结算/释放。
+     */
     @Override
     public AcquiredResourceHandle acquireResource(
             long modelId,
@@ -284,6 +296,9 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
         );
     }
 
+    /**
+     * 释放账号并发并清理本地预留映射；仅当确认未产生费用（{@code confirmNoCost=true}）时才释放余额预留，避免误退已消费金额。
+     */
     @Override
     public void releaseResource(String reservationId, String accountCode, boolean confirmNoCost) {
         healthStore.decrementAccountConcurrency(accountCode);

@@ -31,6 +31,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 供应商管理后台 REST 入口，统一挂载在 {@code /admin/api} 下。
+ * 提供供应商、上游账号（密钥）、模型、余额与流水、订阅权益窗口的管理接口，并转发 OAuth 授权/换码与凭证手动刷新请求。
+ * 本层仅做参数透传与响应包装，校验、持久化及健康状态联动由对应 Service 完成；删除操作成功返回 {@code 204 No Content}。
+ */
 @RestController
 @RequestMapping("/admin/api")
 public class SupplierAdminController {

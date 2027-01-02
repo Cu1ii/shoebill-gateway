@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.shoebill.inference.internal.service.ChatAdmissionService;
 import com.shoebill.inference.internal.service.ChatAdmissionService.PrecheckedContext;
 import com.shoebill.inference.internal.service.SystemOneRequestValidator;
-import com.shoebill.supplier.ClientProtocol;
+import com.shoebill.supplier.dto.ClientProtocol;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
