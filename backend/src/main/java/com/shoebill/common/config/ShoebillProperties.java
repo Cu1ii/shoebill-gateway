@@ -27,7 +27,8 @@ public record ShoebillProperties(
 
     public record Security(
             @DefaultValue("") String adminToken,
-            String internalToken
+            String internalToken,
+            String credentialEncryptionKey
     ) {}
 
     public record Redis(

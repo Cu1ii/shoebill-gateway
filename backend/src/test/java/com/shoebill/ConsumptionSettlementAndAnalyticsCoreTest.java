@@ -29,7 +29,7 @@ import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.SupplierPricing;
 import com.shoebill.supplier.SupplierSettlementApi;
 import com.shoebill.supplier.SupplierSettlementResult;
-import com.shoebill.supplier.SupplierType;
+import com.shoebill.supplier.BillingMode;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.ProviderMapper;
 import com.shoebill.supplier.internal.mapper.SupplierBalanceLedgerMapper;
@@ -74,7 +74,7 @@ class ConsumptionSettlementAndAnalyticsCoreTest {
         SupplierCatalogApi catalogApi = mock(SupplierCatalogApi.class);
         // Price before change: $2/1M in, $0.5/1M cached, $8/1M out, multiplier 1.5
         when(catalogApi.getPricing(10L)).thenReturn(Optional.of(new SupplierPricing(
-                1L, "sup_sub", 10L, "claude-4", SupplierType.SUBSCRIPTION,
+                1L, "sup_sub", 10L, "claude-4", BillingMode.SUBSCRIPTION,
                 new BigDecimal("2.000000"), new BigDecimal("0.500000"), new BigDecimal("8.000000"),
                 new BigDecimal("1.500000")
         )));
@@ -117,7 +117,7 @@ class ConsumptionSettlementAndAnalyticsCoreTest {
 
         // Change price mid-flight -> replay SAME TokenUsageRecorded MUST NOT re-deduct or recompute!
         when(catalogApi.getPricing(10L)).thenReturn(Optional.of(new SupplierPricing(
-                1L, "sup_sub", 10L, "claude-4", SupplierType.SUBSCRIPTION,
+                1L, "sup_sub", 10L, "claude-4", BillingMode.SUBSCRIPTION,
                 new BigDecimal("99.000000"), new BigDecimal("99.000000"), new BigDecimal("99.000000"),
                 new BigDecimal("5.000000")
         )));

@@ -12,12 +12,15 @@ public final class SupplierDtos {
             String accountCode,
             String name,
             String authType,
+            String externalIdentity,
             String keyMask,
             String balanceScopeCode,
             int priority,
             int weight,
             Long maxConcurrency,
             String healthStatus,
+            String credentialStatus,
+            String expiresTime,
             BigDecimal localSpentUsd,
             String status,
             String createTime
@@ -27,6 +30,10 @@ public final class SupplierDtos {
             long id,
             String providerCode,
             String name,
+            String billingMode,
+            String authType,
+            String upstreamProtocol,
+            // 兼容 SUB-001 前端字段
             String supplierType,
             String protocol,
             String baseUrl,
@@ -45,6 +52,10 @@ public final class SupplierDtos {
             String name,
             String baseUrl,
             Boolean supportsCancel,
+            String billingMode,
+            String authType,
+            String upstreamProtocol,
+            // 兼容 SUB-001 字段
             String supplierType,
             String protocol,
             BigDecimal priceMultiplier,
@@ -52,7 +63,7 @@ public final class SupplierDtos {
             BigDecimal balanceUsd
     ) {
         public ProviderCreateReq(String name, String baseUrl, Boolean supportsCancel) {
-            this(name, baseUrl, supportsCancel, null, null, null, null, null);
+            this(name, baseUrl, supportsCancel, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -61,13 +72,17 @@ public final class SupplierDtos {
             String baseUrl,
             Boolean supportsCancel,
             String status,
+            String billingMode,
+            String authType,
+            String upstreamProtocol,
+            // 兼容 SUB-001 字段
             String supplierType,
             String protocol,
             BigDecimal priceMultiplier,
             String balanceScopeCode
     ) {
         public ProviderUpdateReq(String name, String baseUrl, Boolean supportsCancel, String status) {
-            this(name, baseUrl, supportsCancel, status, null, null, null, null);
+            this(name, baseUrl, supportsCancel, status, null, null, null, null, null, null, null);
         }
     }
 
@@ -107,7 +122,9 @@ public final class SupplierDtos {
             long providerId,
             String supplierCode,
             String providerName,
+            String billingMode,
             String supplierType,
+            String upstreamProtocol,
             boolean supportsCancel,
             int priority,
             long totalConcurrency,
@@ -173,6 +190,7 @@ public final class SupplierDtos {
     public record BalanceViewDto(
             long providerId,
             String providerCode,
+            String billingMode,
             String supplierType,
             String balanceScopeCode,
             BigDecimal balanceUsd,

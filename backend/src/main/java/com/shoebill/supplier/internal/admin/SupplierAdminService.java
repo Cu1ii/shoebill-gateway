@@ -4,9 +4,11 @@ import com.shoebill.common.config.GatewayErrorCodes;
 import com.shoebill.common.util.CodeGenerator;
 import com.shoebill.common.util.TimeFormats;
 import com.shoebill.common.web.BizException;
-import com.shoebill.supplier.AccountAuthType;
 import com.shoebill.supplier.AccountHealthStatus;
-import com.shoebill.supplier.SupplierType;
+import com.shoebill.supplier.AuthType;
+import com.shoebill.supplier.BillingMode;
+import com.shoebill.supplier.CredentialStatus;
+import com.shoebill.supplier.UpstreamProtocol;
 import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceAdjustReq;
 import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceLedgerDto;
 import com.shoebill.supplier.internal.admin.SupplierDtos.BalanceViewDto;
@@ -20,15 +22,18 @@ import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderKeyCreateReq;
 import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderKeyDto;
 import com.shoebill.supplier.internal.admin.SupplierDtos.ProviderUpdateReq;
 import com.shoebill.supplier.internal.admin.SupplierDtos.StatusUpdateReq;
+import com.shoebill.supplier.internal.crypto.CredentialCipher;
 import com.shoebill.supplier.internal.mapper.ModelMapper;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.ProviderMapper;
 import com.shoebill.supplier.internal.mapper.SupplierBalanceLedgerMapper;
+import com.shoebill.supplier.internal.mapper.UpstreamCredentialMapper;
 import com.shoebill.supplier.internal.mapper.UpstreamEntitlementWindowMapper;
 import com.shoebill.supplier.internal.mapper.entity.ModelRow;
 import com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow;
 import com.shoebill.supplier.internal.mapper.entity.ProviderRow;
 import com.shoebill.supplier.internal.mapper.entity.SupplierBalanceLedgerRow;
+import com.shoebill.supplier.internal.mapper.entity.UpstreamCredentialRow;
 import com.shoebill.supplier.internal.mapper.entity.UpstreamEntitlementWindowRow;
 import com.shoebill.supplier.internal.service.SupplierBalanceService;
 import com.shoebill.supplier.internal.service.SupplierBalanceService.BalanceSnapshot;
@@ -50,6 +55,8 @@ public class SupplierAdminService {
 
     private final ProviderMapper providerMapper;
     private final ProviderKeyMapper providerKeyMapper;
+    private final UpstreamCredentialMapper credentialMapper;
+    private final CredentialCipher credentialCipher;
     private final ModelMapper modelMapper;
     private final SupplierBalanceLedgerMapper ledgerMapper;
     private final UpstreamEntitlementWindowMapper entitlementMapper;
@@ -60,6 +67,8 @@ public class SupplierAdminService {
     public SupplierAdminService(
             ProviderMapper providerMapper,
             ProviderKeyMapper providerKeyMapper,
+            UpstreamCredentialMapper credentialMapper,
+            CredentialCipher credentialCipher,
             ModelMapper modelMapper,
             SupplierBalanceLedgerMapper ledgerMapper,
             UpstreamEntitlementWindowMapper entitlementMapper,
@@ -69,6 +78,8 @@ public class SupplierAdminService {
     ) {
         this.providerMapper = providerMapper;
         this.providerKeyMapper = providerKeyMapper;
+        this.credentialMapper = credentialMapper;
+        this.credentialCipher = credentialCipher;
         this.modelMapper = modelMapper;
         this.ledgerMapper = ledgerMapper;
         this.entitlementMapper = entitlementMapper;
@@ -95,7 +106,10 @@ public class SupplierAdminService {
         if (providerMapper.selectByName(trimmed) != null) {
             throw new BizException(409, GatewayErrorCodes.DUPLICATE_RESOURCE, "供应商名称已存在: " + trimmed);
         }
-        SupplierType type = parseSupplierType(req.supplierType());
+        BillingMode billingMode = resolveBillingMode(req.billingMode(), req.supplierType());
+        AuthType authType = resolveAuthType(req.authType(), null);
+        UpstreamProtocol upstreamProtocol = resolveUpstreamProtocol(req.upstreamProtocol(), req.protocol());
+        validateProtocolAuthCombo(upstreamProtocol, authType);
         BigDecimal mult = req.priceMultiplier() == null
                 ? BigDecimal.ONE.setScale(6)
                 : normalizeScale6(req.priceMultiplier(), "priceMultiplier");
@@ -104,7 +118,7 @@ public class SupplierAdminService {
         }
         String code = CodeGenerator.newCode("sup");
         String scopeCode = isBlank(req.balanceScopeCode()) ? code : req.balanceScopeCode().trim();
-        BigDecimal initBal = (type == SupplierType.API_KEY && req.balanceUsd() != null)
+        BigDecimal initBal = (billingMode == BillingMode.PAY_AS_YOU_GO && req.balanceUsd() != null)
                 ? normalizeScale6(req.balanceUsd(), "balanceUsd")
                 : null;
         if (initBal != null && initBal.compareTo(BigDecimal.ZERO) < 0) {
@@ -114,8 +128,9 @@ public class SupplierAdminService {
         ProviderRow row = new ProviderRow();
         row.setProviderCode(code);
         row.setName(trimmed);
-        row.setSupplierType(type.name());
-        row.setProtocol(isBlank(req.protocol()) ? "openai_compatible" : req.protocol().trim());
+        row.setBillingMode(billingMode.name());
+        row.setAuthType(authType.name());
+        row.setUpstreamProtocol(upstreamProtocol.name());
         row.setBaseUrl(req.baseUrl().trim());
         row.setSupportsCancel(Boolean.TRUE.equals(req.supportsCancel()) ? 1 : 0);
         row.setPriceMultiplier(mult);
@@ -153,12 +168,20 @@ public class SupplierAdminService {
         existing.setBaseUrl(req.baseUrl().trim());
         existing.setSupportsCancel(Boolean.TRUE.equals(req.supportsCancel()) ? 1 : 0);
         existing.setStatus(req.status());
-        if (!isBlank(req.supplierType())) {
-            existing.setSupplierType(parseSupplierType(req.supplierType()).name());
+        if (!isBlank(req.billingMode()) || !isBlank(req.supplierType())) {
+            existing.setBillingMode(resolveBillingMode(req.billingMode(), req.supplierType()).name());
         }
-        if (!isBlank(req.protocol())) {
-            existing.setProtocol(req.protocol().trim());
+        AuthType nextAuth = (!isBlank(req.authType()))
+                ? AuthType.fromRaw(req.authType())
+                : AuthType.fromRaw(existing.getAuthType());
+        UpstreamProtocol nextProto = (!isBlank(req.upstreamProtocol()) || !isBlank(req.protocol()))
+                ? resolveUpstreamProtocol(req.upstreamProtocol(), req.protocol())
+                : UpstreamProtocol.fromRaw(existing.getUpstreamProtocol());
+        if ("active".equals(req.status())) {
+            validateProtocolAuthCombo(nextProto, nextAuth);
         }
+        existing.setAuthType(nextAuth.name());
+        existing.setUpstreamProtocol(nextProto.name());
         if (req.priceMultiplier() != null) {
             BigDecimal mult = normalizeScale6(req.priceMultiplier(), "priceMultiplier");
             if (mult.compareTo(BigDecimal.ZERO) <= 0) {
@@ -208,12 +231,11 @@ public class SupplierAdminService {
             expires = TimeFormats.parse(req.credentialExpiresTime());
         }
         ProviderKeyRow row = new ProviderKeyRow();
-        row.setAccountCode(CodeGenerator.newCode("acc"));
+        String accountCode = CodeGenerator.newCode("acc");
+        row.setAccountCode(accountCode);
         row.setProviderId(providerId);
         row.setName(!isBlank(req.name()) ? req.name().trim() : "key-" + System.currentTimeMillis());
-        row.setAuthType(parseAuthType(req.authType()).name());
-        row.setApiKey(req.apiKey().trim());
-        row.setCredentialExpiresTime(expires);
+        row.setExternalIdentity(null);
         row.setBalanceScopeCode(!isBlank(req.balanceScopeCode())
                 ? req.balanceScopeCode().trim()
                 : provider.getBalanceScopeCode());
@@ -224,7 +246,21 @@ public class SupplierAdminService {
         row.setConsecutiveFailures(0);
         row.setLocalSpentUsd(ZERO_USD);
         row.setStatus("active");
+        row.setDeleted(0);
         providerKeyMapper.insert(row);
+
+        UpstreamCredentialRow cred = new UpstreamCredentialRow();
+        cred.setCredentialCode(CodeGenerator.newCode("cred"));
+        cred.setAccountCode(accountCode);
+        cred.setAuthType(resolveAuthType(req.authType(), provider.getAuthType()).name());
+        cred.setSecretCiphertext(credentialCipher.encrypt(req.apiKey().trim()));
+        cred.setExpiresTime(expires);
+        cred.setVersion(1L);
+        cred.setCredentialStatus(CredentialStatus.VALID.name());
+        cred.setLastRefreshError("");
+        cred.setDeleted(0);
+        credentialMapper.insert(cred);
+
         snapshotStore.publishReload("provider_keys", row.getId());
         ProviderKeyRow saved = providerKeyMapper.selectById(row.getId());
         return toProviderKeyDto(saved == null ? row : saved);
@@ -270,7 +306,8 @@ public class SupplierAdminService {
         if (existing == null) {
             throw new BizException(404, GatewayErrorCodes.TARGET_NOT_FOUND, "上游账号不存在");
         }
-        providerKeyMapper.deleteById(keyId);
+        credentialMapper.softDeleteByAccountCode(existing.getAccountCode());
+        providerKeyMapper.softDeleteById(keyId);
         snapshotStore.publishReload("provider_keys", keyId);
     }
 
@@ -369,10 +406,12 @@ public class SupplierAdminService {
         BigDecimal avail = bal.balanceUsd() == null
                 ? null
                 : bal.balanceUsd().subtract(bal.reservedUsd()).max(ZERO_USD);
+        String billingMode = row.getBillingMode() == null ? BillingMode.PAY_AS_YOU_GO.name() : row.getBillingMode();
         return new BalanceViewDto(
                 row.getId(),
                 row.getProviderCode(),
-                row.getSupplierType(),
+                billingMode,
+                toLegacySupplierType(billingMode),
                 row.getBalanceScopeCode(),
                 bal.balanceUsd(),
                 bal.reservedUsd(),
@@ -468,12 +507,18 @@ public class SupplierAdminService {
     }
 
     private ProviderDto toProviderDto(ProviderRow p, List<ProviderKeyDto> keys) {
+        String billingMode = p.getBillingMode() == null ? BillingMode.PAY_AS_YOU_GO.name() : p.getBillingMode();
+        String authType = p.getAuthType() == null ? AuthType.API_KEY.name() : p.getAuthType();
+        String upstreamProto = p.getUpstreamProtocol() == null ? UpstreamProtocol.OPENAI_CHAT.name() : p.getUpstreamProtocol();
         return new ProviderDto(
                 p.getId(),
                 p.getProviderCode(),
                 p.getName(),
-                p.getSupplierType(),
-                p.getProtocol(),
+                billingMode,
+                authType,
+                upstreamProto,
+                toLegacySupplierType(billingMode),
+                toLegacyProtocol(upstreamProto),
                 p.getBaseUrl(),
                 p.getSupportsCancel() != null && p.getSupportsCancel() == 1,
                 p.getPriceMultiplier() == null ? BigDecimal.ONE.setScale(6) : p.getPriceMultiplier(),
@@ -488,18 +533,30 @@ public class SupplierAdminService {
     }
 
     private ProviderKeyDto toProviderKeyDto(ProviderKeyRow pk) {
+        UpstreamCredentialRow cred = credentialMapper.selectActiveByAccountCode(pk.getAccountCode());
+        String keyMask = "";
+        if (cred != null && cred.getSecretCiphertext() != null && !cred.getSecretCiphertext().isBlank()) {
+            try {
+                keyMask = CodeGenerator.maskSecret(credentialCipher.decrypt(cred.getSecretCiphertext()));
+            } catch (Exception ignored) {
+                keyMask = "****";
+            }
+        }
         return new ProviderKeyDto(
                 pk.getId(),
                 pk.getProviderId(),
                 pk.getAccountCode(),
                 pk.getName() == null ? "key-" + pk.getId() : pk.getName(),
-                pk.getAuthType(),
-                CodeGenerator.maskSecret(pk.getApiKey()),
+                cred == null ? AuthType.API_KEY.name() : cred.getAuthType(),
+                pk.getExternalIdentity(),
+                keyMask,
                 pk.getBalanceScopeCode(),
                 pk.getPriority() == null ? 100 : pk.getPriority(),
                 pk.getWeight() == null ? 100 : pk.getWeight(),
                 pk.getMaxConcurrency(),
                 pk.getHealthStatus(),
+                cred == null ? CredentialStatus.REAUTH_REQUIRED.name() : cred.getCredentialStatus(),
+                cred == null ? null : TimeFormats.format(cred.getExpiresTime()),
                 pk.getLocalSpentUsd() == null ? ZERO_USD : pk.getLocalSpentUsd(),
                 pk.getStatus(),
                 TimeFormats.format(pk.getCreateTime())
@@ -507,6 +564,8 @@ public class SupplierAdminService {
     }
 
     private ModelConfigDto toModelDto(ModelRow m, ProviderRow p) {
+        String billingMode = p == null || p.getBillingMode() == null ? BillingMode.PAY_AS_YOU_GO.name() : p.getBillingMode();
+        String upstreamProto = p == null || p.getUpstreamProtocol() == null ? UpstreamProtocol.OPENAI_CHAT.name() : p.getUpstreamProtocol();
         return new ModelConfigDto(
                 m.getId(),
                 m.getSupplierModelCode(),
@@ -515,7 +574,9 @@ public class SupplierAdminService {
                 m.getProviderId(),
                 p == null ? "" : p.getProviderCode(),
                 p == null ? "未知供应商" : p.getName(),
-                p == null ? SupplierType.API_KEY.name() : p.getSupplierType(),
+                billingMode,
+                toLegacySupplierType(billingMode),
+                upstreamProto,
                 p != null && p.getSupportsCancel() != null && p.getSupportsCancel() == 1,
                 m.getPriority() == null ? 100 : m.getPriority(),
                 m.getTotalConcurrency(),
@@ -632,18 +693,42 @@ public class SupplierAdminService {
         }
     }
 
-    private static SupplierType parseSupplierType(String raw) {
-        if (raw != null && "SUBSCRIPTION".equalsIgnoreCase(raw.trim())) {
-            return SupplierType.SUBSCRIPTION;
+    private static BillingMode resolveBillingMode(String billingModeRaw, String legacySupplierTypeRaw) {
+        if (!isBlank(billingModeRaw)) {
+            return BillingMode.fromRaw(billingModeRaw);
         }
-        return SupplierType.API_KEY;
+        return BillingMode.fromRaw(legacySupplierTypeRaw);
     }
 
-    private static AccountAuthType parseAuthType(String raw) {
-        if (raw != null && "OAUTH_TOKEN".equalsIgnoreCase(raw.trim())) {
-            return AccountAuthType.OAUTH_TOKEN;
+    private static AuthType resolveAuthType(String authTypeRaw, String fallbackRaw) {
+        if (!isBlank(authTypeRaw)) {
+            return AuthType.fromRaw(authTypeRaw);
         }
-        return AccountAuthType.API_KEY;
+        return AuthType.fromRaw(fallbackRaw);
+    }
+
+    private static UpstreamProtocol resolveUpstreamProtocol(String upstreamProtocolRaw, String legacyProtocolRaw) {
+        if (!isBlank(upstreamProtocolRaw)) {
+            return UpstreamProtocol.fromRaw(upstreamProtocolRaw);
+        }
+        return UpstreamProtocol.fromRaw(legacyProtocolRaw);
+    }
+
+    private static void validateProtocolAuthCombo(UpstreamProtocol protocol, AuthType authType) {
+        if (!protocol.isSupportedWith(authType)) {
+            throw invalid("不支持的协议与鉴权组合: " + protocol.name() + " + " + authType.name());
+        }
+    }
+
+    private static String toLegacySupplierType(String billingMode) {
+        return BillingMode.SUBSCRIPTION.name().equalsIgnoreCase(billingMode) ? "SUBSCRIPTION" : "API_KEY";
+    }
+
+    private static String toLegacyProtocol(String upstreamProtocol) {
+        if (UpstreamProtocol.OPENAI_CHAT.name().equalsIgnoreCase(upstreamProtocol)) {
+            return "openai_compatible";
+        }
+        return upstreamProtocol == null ? "openai_compatible" : upstreamProtocol.toLowerCase();
     }
 
     private static boolean isBlank(String s) {

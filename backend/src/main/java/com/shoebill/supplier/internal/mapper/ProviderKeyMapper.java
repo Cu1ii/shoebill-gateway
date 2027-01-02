@@ -1,12 +1,11 @@
 package com.shoebill.supplier.internal.mapper;
 
 import com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow;
-import org.apache.ibatis.annotations.Mapper;
-import org.apache.ibatis.annotations.Param;
-
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface ProviderKeyMapper {
@@ -18,6 +17,11 @@ public interface ProviderKeyMapper {
 
     ProviderKeyRow selectByAccountCode(@Param("accountCode") String accountCode);
 
+    ProviderKeyRow selectByProviderAndIdentity(
+            @Param("providerId") Long providerId,
+            @Param("externalIdentity") String externalIdentity
+    );
+
     int insert(ProviderKeyRow row);
 
     int updateById(ProviderKeyRow row);
@@ -28,6 +32,8 @@ public interface ProviderKeyMapper {
                           @Param("consecutiveFailures") Integer consecutiveFailures);
 
     int addLocalSpentUsd(@Param("id") Long id, @Param("deltaUsd") BigDecimal deltaUsd);
+
+    int softDeleteById(@Param("id") Long id);
 
     int deleteById(@Param("id") Long id);
 

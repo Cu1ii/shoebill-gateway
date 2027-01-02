@@ -34,7 +34,9 @@ import com.shoebill.settings.SettingsApi;
 import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierPoolApi;
-import com.shoebill.supplier.SupplierType;
+import com.shoebill.supplier.AuthType;
+import com.shoebill.supplier.BillingMode;
+import com.shoebill.supplier.UpstreamProtocol;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -72,7 +74,7 @@ class ModelsEndpointAuthTest {
         ));
         when(supplierCatalogApi.findByModelId(10L)).thenReturn(Optional.of(
                 new SupplierModelView(10L, "sup_1/gpt-4.1", "gpt-4.1", 100L, "sup_1", "mock-provider",
-                        SupplierType.API_KEY, "openai_compatible", "upstream-gpt-4.1", true, 100,
+                        BillingMode.PAY_AS_YOU_GO, AuthType.API_KEY, UpstreamProtocol.OPENAI_CHAT, "upstream-gpt-4.1", true, 100,
                         10L, 600L, 100_000L, 256L, 60L, 5L, 30L,
                         BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, "active")
         ));

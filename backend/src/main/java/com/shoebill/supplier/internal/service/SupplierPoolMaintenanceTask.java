@@ -5,11 +5,14 @@ import com.shoebill.settings.SettingsApi;
 import com.shoebill.supplier.AccountHealthStatus;
 import com.shoebill.supplier.UpstreamEntitlementSyncAdapter;
 import com.shoebill.supplier.UpstreamEntitlementSyncAdapter.EntitlementObservation;
+import com.shoebill.supplier.internal.crypto.CredentialCipher;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.ProviderMapper;
+import com.shoebill.supplier.internal.mapper.UpstreamCredentialMapper;
 import com.shoebill.supplier.internal.mapper.UpstreamEntitlementWindowMapper;
 import com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow;
 import com.shoebill.supplier.internal.mapper.entity.ProviderRow;
+import com.shoebill.supplier.internal.mapper.entity.UpstreamCredentialRow;
 import com.shoebill.supplier.internal.mapper.entity.UpstreamEntitlementWindowRow;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -25,6 +28,8 @@ public class SupplierPoolMaintenanceTask {
 
     private final ProviderMapper providerMapper;
     private final ProviderKeyMapper providerKeyMapper;
+    private final UpstreamCredentialMapper credentialMapper;
+    private final CredentialCipher credentialCipher;
     private final UpstreamEntitlementWindowMapper entitlementMapper;
     private final SupplierHealthStore healthStore;
     private final SupplierBalanceService balanceService;
@@ -35,6 +40,8 @@ public class SupplierPoolMaintenanceTask {
     public SupplierPoolMaintenanceTask(
             ProviderMapper providerMapper,
             ProviderKeyMapper providerKeyMapper,
+            UpstreamCredentialMapper credentialMapper,
+            CredentialCipher credentialCipher,
             UpstreamEntitlementWindowMapper entitlementMapper,
             SupplierHealthStore healthStore,
             SupplierBalanceService balanceService,
@@ -44,6 +51,8 @@ public class SupplierPoolMaintenanceTask {
     ) {
         this.providerMapper = providerMapper;
         this.providerKeyMapper = providerKeyMapper;
+        this.credentialMapper = credentialMapper;
+        this.credentialCipher = credentialCipher;
         this.entitlementMapper = entitlementMapper;
         this.healthStore = healthStore;
         this.balanceService = balanceService;
@@ -95,11 +104,17 @@ public class SupplierPoolMaintenanceTask {
     }
 
     private void syncEntitlementsIfSupported(ProviderRow provider, ProviderKeyRow account) {
+        UpstreamCredentialRow cred = credentialMapper.selectActiveByAccountCode(account.getAccountCode());
+        if (cred == null || cred.getSecretCiphertext() == null || cred.getSecretCiphertext().isBlank()) {
+            return;
+        }
+        String secret = credentialCipher.decrypt(cred.getSecretCiphertext());
         for (UpstreamEntitlementSyncAdapter adapter : entitlementAdapters) {
-            if (provider.getProtocol() != null && provider.getProtocol().equalsIgnoreCase(adapter.supportedProtocol())) {
+            if (provider.getUpstreamProtocol() != null
+                    && provider.getUpstreamProtocol().equalsIgnoreCase(adapter.supportedProtocol())) {
                 try {
                     List<EntitlementObservation> obs = adapter.fetchEntitlements(
-                            provider.getProviderCode(), account.getAccountCode(), provider.getBaseUrl(), account.getApiKey());
+                            provider.getProviderCode(), account.getAccountCode(), provider.getBaseUrl(), secret);
                     for (EntitlementObservation item : obs) {
                         UpstreamEntitlementWindowRow row = new UpstreamEntitlementWindowRow();
                         row.setBalanceScopeCode(account.getBalanceScopeCode());

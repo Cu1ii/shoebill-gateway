@@ -26,13 +26,14 @@ import com.shoebill.settings.GatewaySettingsSnapshot;
 import com.shoebill.settings.SettingsApi;
 import com.shoebill.settings.internal.mapper.GatewaySettingMapper;
 import com.shoebill.settings.internal.service.SettingsService;
-import com.shoebill.supplier.AccountAuthType;
+import com.shoebill.supplier.AuthType;
+import com.shoebill.supplier.BillingMode;
+import com.shoebill.supplier.UpstreamProtocol;
 import com.shoebill.supplier.AccountHealthStatus;
 import com.shoebill.supplier.ProviderAccountSummary;
 import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierSettlementApi;
-import com.shoebill.supplier.SupplierType;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
@@ -85,14 +86,14 @@ class AccountQuotaMetricsAndDashboardTest {
         ));
         when(catalogApi.listAllModels()).thenReturn(List.of(
                 new SupplierModelView(10L, "sup_1/gpt-5", "gpt-5", 1L, "sup_1", "OpenAI",
-                        SupplierType.API_KEY, "openai_compatible", "gpt-5", true, 100,
+                        BillingMode.PAY_AS_YOU_GO, AuthType.API_KEY, UpstreamProtocol.OPENAI_CHAT, "gpt-5", true, 100,
                         10L, null, null, 4096L, 60L, 5L, 30L,
                         new BigDecimal("1.250000"), new BigDecimal("0.125000"), new BigDecimal("10.000000"),
                         BigDecimal.ONE, "active")
         ));
         when(catalogApi.listAccountSummaries()).thenReturn(List.of(
                 new ProviderAccountSummary(101L, "acc_101", "acct-alpha", 1L, "sup_1", "OpenAI",
-                        SupplierType.API_KEY, AccountAuthType.API_KEY, "****aaaa", "sup_1",
+                        BillingMode.PAY_AS_YOU_GO, AuthType.API_KEY, "****aaaa", "sup_1",
                         AccountHealthStatus.AVAILABLE, "active", BigDecimal.ZERO)
         ));
 

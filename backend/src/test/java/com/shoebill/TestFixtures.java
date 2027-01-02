@@ -16,7 +16,8 @@ public final class TestFixtures {
     public static ShoebillProperties properties(String adminToken, String internalToken, long queueHeartbeatSec) {
         return new ShoebillProperties(
                 new ShoebillProperties.Instance("gw-test-1", "http://127.0.0.1:8080"),
-                new ShoebillProperties.Security(adminToken, internalToken),
+                new ShoebillProperties.Security(adminToken, internalToken,
+                        "ZGV2LW9ubHktMzItYnl0ZS1rZXktY2hhbmdlLW1lISE="),
                 new ShoebillProperties.Redis(
                         "redis://127.0.0.1:6379", "", 0,
                         500L, 500L, 0, 90_000L, 15_000L, 30_000L, 550L

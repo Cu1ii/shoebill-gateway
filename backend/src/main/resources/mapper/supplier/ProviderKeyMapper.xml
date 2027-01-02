@@ -9,9 +9,7 @@
         <result column="account_code" property="accountCode" jdbcType="VARCHAR"/>
         <result column="provider_id" property="providerId" jdbcType="BIGINT"/>
         <result column="name" property="name" jdbcType="VARCHAR"/>
-        <result column="auth_type" property="authType" jdbcType="VARCHAR"/>
-        <result column="api_key" property="apiKey" jdbcType="VARCHAR"/>
-        <result column="credential_expires_time" property="credentialExpiresTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
+        <result column="external_identity" property="externalIdentity" jdbcType="VARCHAR"/>
         <result column="balance_scope_code" property="balanceScopeCode" jdbcType="VARCHAR"/>
         <result column="priority" property="priority" jdbcType="INTEGER"/>
         <result column="weight" property="weight" jdbcType="INTEGER"/>
@@ -21,56 +19,67 @@
         <result column="consecutive_failures" property="consecutiveFailures" jdbcType="INTEGER"/>
         <result column="local_spent_usd" property="localSpentUsd" jdbcType="DECIMAL"/>
         <result column="status" property="status" jdbcType="VARCHAR"/>
+        <result column="deleted" property="deleted" jdbcType="TINYINT"/>
         <result column="create_time" property="createTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
         <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
     </resultMap>
 
+    <sql id="AccountColumns">
+        id, account_code, provider_id, name, external_identity, balance_scope_code,
+        priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
+        local_spent_usd, status, deleted, create_time, update_time
+    </sql>
+
     <select id="selectAll" resultMap="ProviderKeyResultMap">
-        SELECT id, account_code, provider_id, name, auth_type, api_key, credential_expires_time, balance_scope_code,
-               priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
-               local_spent_usd, status, create_time, update_time
+        SELECT <include refid="AccountColumns"/>
         FROM provider_keys
+        WHERE deleted = 0
         ORDER BY id ASC
     </select>
 
     <select id="selectById" resultMap="ProviderKeyResultMap">
-        SELECT id, account_code, provider_id, name, auth_type, api_key, credential_expires_time, balance_scope_code,
-               priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
-               local_spent_usd, status, create_time, update_time
+        SELECT <include refid="AccountColumns"/>
         FROM provider_keys
         WHERE id = #{id,jdbcType=BIGINT}
+          AND deleted = 0
     </select>
 
     <select id="selectByProviderId" resultMap="ProviderKeyResultMap">
-        SELECT id, account_code, provider_id, name, auth_type, api_key, credential_expires_time, balance_scope_code,
-               priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
-               local_spent_usd, status, create_time, update_time
+        SELECT <include refid="AccountColumns"/>
         FROM provider_keys
         WHERE provider_id = #{providerId,jdbcType=BIGINT}
+          AND deleted = 0
         ORDER BY priority ASC, id ASC
     </select>
 
     <select id="selectByAccountCode" resultMap="ProviderKeyResultMap">
-        SELECT id, account_code, provider_id, name, auth_type, api_key, credential_expires_time, balance_scope_code,
-               priority, weight, max_concurrency, health_status, cooldown_until_time, consecutive_failures,
-               local_spent_usd, status, create_time, update_time
+        SELECT <include refid="AccountColumns"/>
         FROM provider_keys
         WHERE account_code = #{accountCode,jdbcType=VARCHAR}
+          AND deleted = 0
+    </select>
+
+    <select id="selectByProviderAndIdentity" resultMap="ProviderKeyResultMap">
+        SELECT <include refid="AccountColumns"/>
+        FROM provider_keys
+        WHERE provider_id = #{providerId,jdbcType=BIGINT}
+          AND external_identity = #{externalIdentity,jdbcType=VARCHAR}
+        LIMIT 1
     </select>
 
     <insert id="insert" parameterType="com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow"
             useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO provider_keys (account_code, provider_id, name, auth_type, api_key, credential_expires_time,
+        INSERT INTO provider_keys (account_code, provider_id, name, external_identity,
                                    balance_scope_code, priority, weight, max_concurrency, health_status,
-                                   cooldown_until_time, consecutive_failures, local_spent_usd, status,
+                                   cooldown_until_time, consecutive_failures, local_spent_usd, status, deleted,
                                    create_time, update_time)
         VALUES (#{accountCode,jdbcType=VARCHAR}, #{providerId,jdbcType=BIGINT}, #{name,jdbcType=VARCHAR},
-                #{authType,jdbcType=VARCHAR}, #{apiKey,jdbcType=VARCHAR},
-                #{credentialExpiresTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+                #{externalIdentity,jdbcType=VARCHAR},
                 #{balanceScopeCode,jdbcType=VARCHAR}, #{priority,jdbcType=INTEGER}, #{weight,jdbcType=INTEGER},
                 #{maxConcurrency,jdbcType=BIGINT}, #{healthStatus,jdbcType=VARCHAR},
                 #{cooldownUntilTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
                 #{consecutiveFailures,jdbcType=INTEGER}, #{localSpentUsd,jdbcType=DECIMAL}, #{status,jdbcType=VARCHAR},
+                COALESCE(#{deleted,jdbcType=TINYINT}, 0),
                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     </insert>
 
@@ -79,9 +88,7 @@
         SET account_code = #{accountCode,jdbcType=VARCHAR},
             provider_id = #{providerId,jdbcType=BIGINT},
             name = #{name,jdbcType=VARCHAR},
-            auth_type = #{authType,jdbcType=VARCHAR},
-            api_key = #{apiKey,jdbcType=VARCHAR},
-            credential_expires_time = #{credentialExpiresTime,javaType=java.time.LocalDateTime,jdbcType=TIMESTAMP},
+            external_identity = #{externalIdentity,jdbcType=VARCHAR},
             balance_scope_code = #{balanceScopeCode,jdbcType=VARCHAR},
             priority = #{priority,jdbcType=INTEGER},
             weight = #{weight,jdbcType=INTEGER},
@@ -91,6 +98,7 @@
             consecutive_failures = #{consecutiveFailures,jdbcType=INTEGER},
             local_spent_usd = #{localSpentUsd,jdbcType=DECIMAL},
             status = #{status,jdbcType=VARCHAR},
+            deleted = COALESCE(#{deleted,jdbcType=TINYINT}, 0),
             update_time = CURRENT_TIMESTAMP
         WHERE id = #{id,jdbcType=BIGINT}
     </update>
@@ -102,11 +110,21 @@
             consecutive_failures = #{consecutiveFailures,jdbcType=INTEGER},
             update_time = CURRENT_TIMESTAMP
         WHERE id = #{id,jdbcType=BIGINT}
+          AND deleted = 0
     </update>
 
     <update id="addLocalSpentUsd">
         UPDATE provider_keys
         SET local_spent_usd = COALESCE(local_spent_usd, 0) + #{deltaUsd,jdbcType=DECIMAL},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id,jdbcType=BIGINT}
+    </update>
+
+    <update id="softDeleteById">
+        UPDATE provider_keys
+        SET deleted = 1,
+            status = 'disabled',
+            health_status = 'DISABLED',
             update_time = CURRENT_TIMESTAMP
         WHERE id = #{id,jdbcType=BIGINT}
     </update>

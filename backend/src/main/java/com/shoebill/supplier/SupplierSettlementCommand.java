@@ -11,7 +11,7 @@ public record SupplierSettlementCommand(
         long accountId,
         String accountCode,
         String balanceScopeCode,
-        SupplierType supplierType,
+        BillingMode billingMode,
         String reservationId,
         BigDecimal apiCostUsd,
         BigDecimal userCostUsd,

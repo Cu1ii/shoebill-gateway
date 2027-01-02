@@ -32,7 +32,7 @@ import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierSettlementApi;
 import com.shoebill.supplier.SupplierSettlementCommand;
 import com.shoebill.supplier.SupplierSettlementResult;
-import com.shoebill.supplier.SupplierType;
+import com.shoebill.supplier.BillingMode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -177,8 +177,7 @@ public class ConsumptionAnalyticsService implements ConsumptionQueryApi {
         boolean hasOverage = false;
 
         if (row.getSupplierId() != null && row.getAccountId() != null) {
-            SupplierType st = "SUBSCRIPTION".equalsIgnoreCase(row.getSupplierType())
-                    ? SupplierType.SUBSCRIPTION : SupplierType.API_KEY;
+            BillingMode bMode = BillingMode.fromRaw(row.getSupplierType());
             SupplierSettlementResult sRes = supplierSettlementApi.settle(new SupplierSettlementCommand(
                     row.getSettlementKey(),
                     row.getRequestId(),
@@ -188,7 +187,7 @@ public class ConsumptionAnalyticsService implements ConsumptionQueryApi {
                     row.getAccountId(),
                     row.getAccountCode(),
                     row.getSupplierCode(),
-                    st,
+                    bMode,
                     row.getSupplierReservationId(),
                     apiCost,
                     userCost,

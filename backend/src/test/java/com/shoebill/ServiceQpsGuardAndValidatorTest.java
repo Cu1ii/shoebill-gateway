@@ -27,10 +27,12 @@ import com.shoebill.resourcegroup.internal.service.ResourceGroupSnapshotStore;
 import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.internal.admin.SupplierAdminService;
 import com.shoebill.supplier.internal.admin.SupplierDtos.ModelUpsertReq;
+import com.shoebill.supplier.internal.crypto.CredentialCipher;
 import com.shoebill.supplier.internal.mapper.ModelMapper;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.ProviderMapper;
 import com.shoebill.supplier.internal.mapper.SupplierBalanceLedgerMapper;
+import com.shoebill.supplier.internal.mapper.UpstreamCredentialMapper;
 import com.shoebill.supplier.internal.mapper.UpstreamEntitlementWindowMapper;
 import com.shoebill.supplier.internal.service.SupplierBalanceService;
 import com.shoebill.supplier.internal.service.SupplierHealthStore;
@@ -96,6 +98,8 @@ class ServiceQpsGuardAndValidatorTest {
         SupplierAdminService supplierAdmin = new SupplierAdminService(
                 mock(ProviderMapper.class),
                 mock(ProviderKeyMapper.class),
+                mock(UpstreamCredentialMapper.class),
+                mock(CredentialCipher.class),
                 mock(ModelMapper.class),
                 mock(SupplierBalanceLedgerMapper.class),
                 mock(UpstreamEntitlementWindowMapper.class),

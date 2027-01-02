@@ -7,8 +7,9 @@ public class ProviderRow {
     private Long id;
     private String providerCode;
     private String name;
-    private String supplierType;
-    private String protocol;
+    private String billingMode;
+    private String authType;
+    private String upstreamProtocol;
     private String baseUrl;
     private Integer supportsCancel;
     private BigDecimal priceMultiplier;
@@ -45,20 +46,28 @@ public class ProviderRow {
         this.name = name;
     }
 
-    public String getSupplierType() {
-        return supplierType;
+    public String getBillingMode() {
+        return billingMode;
     }
 
-    public void setSupplierType(String supplierType) {
-        this.supplierType = supplierType;
+    public void setBillingMode(String billingMode) {
+        this.billingMode = billingMode;
     }
 
-    public String getProtocol() {
-        return protocol;
+    public String getAuthType() {
+        return authType;
     }
 
-    public void setProtocol(String protocol) {
-        this.protocol = protocol;
+    public void setAuthType(String authType) {
+        this.authType = authType;
+    }
+
+    public String getUpstreamProtocol() {
+        return upstreamProtocol;
+    }
+
+    public void setUpstreamProtocol(String upstreamProtocol) {
+        this.upstreamProtocol = upstreamProtocol;
     }
 
     public String getBaseUrl() {

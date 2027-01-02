@@ -7,7 +7,7 @@ public record SupplierPricing(
         String supplierCode,
         long modelId,
         String modelCode,
-        SupplierType supplierType,
+        BillingMode billingMode,
         BigDecimal inputPricePerMillion,
         BigDecimal cachedInputPricePerMillion,
         BigDecimal outputPricePerMillion,

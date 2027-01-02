@@ -3,8 +3,11 @@ package com.shoebill.supplier.internal.service;
 import com.shoebill.common.util.TimeFormats;
 import com.shoebill.settings.SettingsApi;
 import com.shoebill.supplier.AccountHealthStatus;
+import com.shoebill.supplier.AuthType;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
+import com.shoebill.supplier.internal.mapper.UpstreamCredentialMapper;
 import com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow;
+import com.shoebill.supplier.internal.mapper.entity.UpstreamCredentialRow;
 import com.shoebill.supplier.internal.service.SupplierSnapshotStore.AccountInternal;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -28,15 +31,18 @@ public class SupplierHealthStore {
 
     private final RedissonClient redissonClient;
     private final ProviderKeyMapper providerKeyMapper;
+    private final UpstreamCredentialMapper credentialMapper;
     private final SettingsApi settingsApi;
 
     public SupplierHealthStore(
             RedissonClient redissonClient,
             ProviderKeyMapper providerKeyMapper,
+            UpstreamCredentialMapper credentialMapper,
             SettingsApi settingsApi
     ) {
         this.redissonClient = redissonClient;
         this.providerKeyMapper = providerKeyMapper;
+        this.credentialMapper = credentialMapper;
         this.settingsApi = settingsApi;
     }
 
@@ -176,7 +182,9 @@ public class SupplierHealthStore {
                 markAccountHealth(accountId, accountCode, AccountHealthStatus.AVAILABLE, null, 0, eventTsMs);
             }
             case "AUTH_FAILED" -> {
-                AccountHealthStatus next = "OAUTH_TOKEN".equalsIgnoreCase(row.getAuthType())
+                UpstreamCredentialRow cred = credentialMapper.selectActiveByAccountCode(row.getAccountCode());
+                AuthType authType = cred == null ? AuthType.API_KEY : AuthType.fromRaw(cred.getAuthType());
+                AccountHealthStatus next = authType == AuthType.OAUTH
                         ? AccountHealthStatus.TOKEN_EXPIRED
                         : AccountHealthStatus.DISABLED;
                 markAccountHealth(accountId, accountCode, next, null, 0, eventTsMs);

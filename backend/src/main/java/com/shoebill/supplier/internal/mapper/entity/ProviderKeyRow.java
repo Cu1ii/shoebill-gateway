@@ -8,9 +8,7 @@ public class ProviderKeyRow {
     private String accountCode;
     private Long providerId;
     private String name;
-    private String authType;
-    private String apiKey;
-    private LocalDateTime credentialExpiresTime;
+    private String externalIdentity;
     private String balanceScopeCode;
     private Integer priority;
     private Integer weight;
@@ -20,6 +18,7 @@ public class ProviderKeyRow {
     private Integer consecutiveFailures;
     private BigDecimal localSpentUsd;
     private String status;
+    private Integer deleted;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 
@@ -55,28 +54,12 @@ public class ProviderKeyRow {
         this.name = name;
     }
 
-    public String getAuthType() {
-        return authType;
+    public String getExternalIdentity() {
+        return externalIdentity;
     }
 
-    public void setAuthType(String authType) {
-        this.authType = authType;
-    }
-
-    public String getApiKey() {
-        return apiKey;
-    }
-
-    public void setApiKey(String apiKey) {
-        this.apiKey = apiKey;
-    }
-
-    public LocalDateTime getCredentialExpiresTime() {
-        return credentialExpiresTime;
-    }
-
-    public void setCredentialExpiresTime(LocalDateTime credentialExpiresTime) {
-        this.credentialExpiresTime = credentialExpiresTime;
+    public void setExternalIdentity(String externalIdentity) {
+        this.externalIdentity = externalIdentity;
     }
 
     public String getBalanceScopeCode() {
@@ -149,6 +132,14 @@ public class ProviderKeyRow {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public Integer getDeleted() {
+        return deleted;
+    }
+
+    public void setDeleted(Integer deleted) {
+        this.deleted = deleted;
     }
 
     public LocalDateTime getCreateTime() {

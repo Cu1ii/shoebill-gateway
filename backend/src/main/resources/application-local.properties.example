@@ -14,6 +14,8 @@ shoebill.redis.connect-timeout=500
 shoebill.redis.retry-attempts=0
 shoebill.security.admin-token=
 shoebill.security.internal-token=replace-with-local-32-byte-random-secret
+# 生成方式: openssl rand -base64 32
+shoebill.security.credential-encryption-key=replace-with-base64-encoded-32-byte-key
 shoebill.ratelimiter.upstream-429-factor=0.80
 shoebill.ratelimiter.upstream-429-min-factor=0.50
 shoebill.routing.max-attempts=3

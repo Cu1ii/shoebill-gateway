@@ -45,14 +45,15 @@ import com.shoebill.resourcegroup.GroupModelPolicyView;
 import com.shoebill.resourcegroup.ResourceGroupApi;
 import com.shoebill.settings.GatewaySettingsSnapshot;
 import com.shoebill.settings.SettingsApi;
-import com.shoebill.supplier.AccountAuthType;
+import com.shoebill.supplier.AuthType;
+import com.shoebill.supplier.BillingMode;
+import com.shoebill.supplier.UpstreamProtocol;
 import com.shoebill.supplier.AccountHealthStatus;
 import com.shoebill.supplier.AcquiredResourceHandle;
 import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierPoolApi;
 import com.shoebill.supplier.SupplierResourceFeedbackEvent;
-import com.shoebill.supplier.SupplierType;
 import com.shoebill.supplier.UpstreamAccountCandidate;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -134,8 +135,8 @@ class SubscriptionRoutingAndFailoverCoreTest {
 
         when(poolApi.getCandidates(eq(10L), any())).thenReturn(List.of());
         when(poolApi.getCandidates(eq(11L), any())).thenReturn(List.of(
-                new UpstreamAccountCandidate(201L, "acc_b1", "b1", 2L, "sup_b", SupplierType.API_KEY,
-                        AccountAuthType.API_KEY, "sup_b", 100, 100, null, AccountHealthStatus.AVAILABLE, 0L)
+                new UpstreamAccountCandidate(201L, "acc_b1", "b1", 2L, "sup_b", BillingMode.PAY_AS_YOU_GO,
+                        AuthType.API_KEY, UpstreamProtocol.OPENAI_CHAT, "sup_b", 100, 100, null, AccountHealthStatus.AVAILABLE, 0L)
         ));
         when(poolApi.estimateUserCostUsd(anyLong(), anyLong(), anyLong())).thenReturn(new BigDecimal("0.01"));
         when(userQuotaApi.precheck(anyLong(), any())).thenReturn(
@@ -208,7 +209,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
                 new UserQuotaReserveResult(true, inv.getArgument(1), new BigDecimal("0.99"), null, LocalDateTime.now(), false));
         when(poolApi.acquireResource(anyLong(), anyString(), anyString(), anyLong(), anyLong())).thenAnswer(inv -> {
             String ac = inv.getArgument(1);
-            return new AcquiredResourceHandle(true, null, "sres_" + ac, 1L, "sup_a", SupplierType.API_KEY,
+            return new AcquiredResourceHandle(true, null, "sres_" + ac, 1L, "sup_a", BillingMode.PAY_AS_YOU_GO,
                     10L, "gpt-4o", "acc_1".equals(ac) ? 101L : 102L, ac, ac, "sup_a", true,
                     new BigDecimal("0.01"), new BigDecimal("0.01"));
         });
@@ -287,7 +288,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
         when(userQuotaApi.reserve(anyLong(), anyString(), any())).thenReturn(
                 new UserQuotaReserveResult(true, "ures_1", BigDecimal.ONE, null, LocalDateTime.now(), false));
         when(poolApi.acquireResource(anyLong(), anyString(), anyString(), anyLong(), anyLong())).thenReturn(
-                new AcquiredResourceHandle(true, null, "sres_1", 1L, "sup_a", SupplierType.API_KEY,
+                new AcquiredResourceHandle(true, null, "sres_1", 1L, "sup_a", BillingMode.PAY_AS_YOU_GO,
                         10L, "gpt-4o", 101L, "acc_1", "acc_1", "sup_a", true, BigDecimal.ONE, BigDecimal.ONE));
 
         AtomicInteger upstreamCalls = new AtomicInteger(0);
@@ -350,7 +351,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
 
     private static SupplierModelView model(long id, String smCode, String mCode, long provId, String supCode, int prio) {
         return new SupplierModelView(id, smCode, mCode, provId, supCode, supCode,
-                SupplierType.API_KEY, "openai_compatible", mCode, true, prio,
+                BillingMode.PAY_AS_YOU_GO, AuthType.API_KEY, UpstreamProtocol.OPENAI_CHAT, mCode, true, prio,
                 20L, 600L, 100_000L, 1000L, 600L, 5L, 60L,
                 BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, "active");
     }
@@ -361,7 +362,7 @@ class SubscriptionRoutingAndFailoverCoreTest {
     }
 
     private static UpstreamAccountCandidate account(long id, String code, long provId, String supCode) {
-        return new UpstreamAccountCandidate(id, code, code, provId, supCode, SupplierType.API_KEY,
-                AccountAuthType.API_KEY, supCode, 100, 100, null, AccountHealthStatus.AVAILABLE, 0L);
+        return new UpstreamAccountCandidate(id, code, code, provId, supCode, BillingMode.PAY_AS_YOU_GO,
+                AuthType.API_KEY, UpstreamProtocol.OPENAI_CHAT, supCode, 100, 100, null, AccountHealthStatus.AVAILABLE, 0L);
     }
 }

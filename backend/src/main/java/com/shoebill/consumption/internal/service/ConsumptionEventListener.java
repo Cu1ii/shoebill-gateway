@@ -14,7 +14,7 @@ import com.shoebill.supplier.SupplierPricing;
 import com.shoebill.supplier.SupplierSettlementApi;
 import com.shoebill.supplier.SupplierSettlementCommand;
 import com.shoebill.supplier.SupplierSettlementResult;
-import com.shoebill.supplier.SupplierType;
+import com.shoebill.supplier.BillingMode;
 import java.math.BigDecimal;
 import java.util.List;
 import org.slf4j.Logger;
@@ -117,7 +117,7 @@ public class ConsumptionEventListener {
             BigDecimal overageAmt = PricingCalculator.ZERO_USD;
 
             if (att.supplierId() != null && att.accountId() != null) {
-                SupplierType sType = parseSupplierType(locked.getSupplierType());
+                BillingMode bMode = parseBillingMode(locked.getSupplierType());
                 SupplierSettlementResult sRes = supplierSettlementApi.settle(new SupplierSettlementCommand(
                         settlementKey,
                         event.requestId(),
@@ -127,7 +127,7 @@ public class ConsumptionEventListener {
                         att.accountId(),
                         att.accountCode(),
                         att.balanceScopeCode() == null ? att.supplierCode() : att.balanceScopeCode(),
-                        sType,
+                        bMode,
                         att.supplierReservationId(),
                         apiCost,
                         userCost,
@@ -238,8 +238,8 @@ public class ConsumptionEventListener {
         BigDecimal cachedPrice = pricing == null ? inPrice : pricing.cachedInputPricePerMillion();
         BigDecimal outPrice = pricing == null ? PricingCalculator.ZERO_USD : pricing.outputPricePerMillion();
         BigDecimal mult = pricing == null ? BigDecimal.ONE.setScale(6) : pricing.priceMultiplier();
-        String sType = pricing != null ? pricing.supplierType().name()
-                : (att.supplierType() == null ? SupplierType.API_KEY.name() : att.supplierType());
+        String sType = pricing != null ? pricing.billingMode().name()
+                : (att.supplierType() == null ? BillingMode.PAY_AS_YOU_GO.name() : BillingMode.fromRaw(att.supplierType()).name());
 
         BigDecimal apiCost = att.feeKnown()
                 ? PricingCalculator.calculateBaseApiCostUsd(
@@ -300,10 +300,7 @@ public class ConsumptionEventListener {
         return v == null ? PricingCalculator.ZERO_USD : v;
     }
 
-    private static SupplierType parseSupplierType(String raw) {
-        if (raw != null && "SUBSCRIPTION".equalsIgnoreCase(raw.trim())) {
-            return SupplierType.SUBSCRIPTION;
-        }
-        return SupplierType.API_KEY;
+    private static BillingMode parseBillingMode(String raw) {
+        return BillingMode.fromRaw(raw);
     }
 }

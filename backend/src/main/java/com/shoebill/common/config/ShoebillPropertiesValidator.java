@@ -2,6 +2,7 @@ package com.shoebill.common.config;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
@@ -31,6 +32,17 @@ public class ShoebillPropertiesValidator implements SmartInitializingSingleton {
         }
         if (props.security() == null || isBlank(props.security().internalToken())) {
             errors.add("shoebill.security.internal-token must not be blank");
+        } else if (isBlank(props.security().credentialEncryptionKey())) {
+            errors.add("shoebill.security.credential-encryption-key must not be blank");
+        } else {
+            try {
+                byte[] decoded = Base64.getDecoder().decode(props.security().credentialEncryptionKey().trim());
+                if (decoded.length != 32) {
+                    errors.add("shoebill.security.credential-encryption-key must decode to exactly 32 bytes");
+                }
+            } catch (IllegalArgumentException ex) {
+                errors.add("shoebill.security.credential-encryption-key must be valid Base64");
+            }
         }
 
         validateRedis(props.redis(), errors);

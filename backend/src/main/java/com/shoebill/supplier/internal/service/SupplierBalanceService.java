@@ -6,7 +6,7 @@ import com.shoebill.common.config.ShoebillProperties;
 import com.shoebill.common.util.CodeGenerator;
 import com.shoebill.supplier.SupplierSettlementCommand;
 import com.shoebill.supplier.SupplierSettlementResult;
-import com.shoebill.supplier.SupplierType;
+import com.shoebill.supplier.BillingMode;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.ProviderMapper;
 import com.shoebill.supplier.internal.mapper.SupplierBalanceLedgerMapper;
@@ -369,7 +369,7 @@ public class SupplierBalanceService implements SmartInitializingSingleton, Smart
             return;
         }
         for (ProviderRow p : providers) {
-            if (!SupplierType.API_KEY.name().equalsIgnoreCase(p.getSupplierType()) || p.getBalanceUsd() == null) {
+            if (!BillingMode.PAY_AS_YOU_GO.equals(BillingMode.fromRaw(p.getBillingMode())) || p.getBalanceUsd() == null) {
                 continue;
             }
             String scopeCode = p.getBalanceScopeCode();
@@ -552,7 +552,7 @@ public class SupplierBalanceService implements SmartInitializingSingleton, Smart
     }
 
     private static long toInitMicro(ProviderInternal provider) {
-        if (provider == null || provider.supplierType() == SupplierType.SUBSCRIPTION || provider.balanceUsd() == null) {
+        if (provider == null || provider.billingMode() == BillingMode.SUBSCRIPTION || provider.balanceUsd() == null) {
             return -1L;
         }
         return usdToMicro(provider.balanceUsd());

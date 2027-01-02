@@ -8,8 +8,9 @@
         <id column="id" property="id" jdbcType="BIGINT"/>
         <result column="provider_code" property="providerCode" jdbcType="VARCHAR"/>
         <result column="name" property="name" jdbcType="VARCHAR"/>
-        <result column="supplier_type" property="supplierType" jdbcType="VARCHAR"/>
-        <result column="protocol" property="protocol" jdbcType="VARCHAR"/>
+        <result column="billing_mode" property="billingMode" jdbcType="VARCHAR"/>
+        <result column="auth_type" property="authType" jdbcType="VARCHAR"/>
+        <result column="upstream_protocol" property="upstreamProtocol" jdbcType="VARCHAR"/>
         <result column="base_url" property="baseUrl" jdbcType="VARCHAR"/>
         <result column="supports_cancel" property="supportsCancel" jdbcType="TINYINT"/>
         <result column="price_multiplier" property="priceMultiplier" jdbcType="DECIMAL"/>
@@ -23,40 +24,44 @@
         <result column="update_time" property="updateTime" javaType="java.time.LocalDateTime" jdbcType="TIMESTAMP"/>
     </resultMap>
 
+    <sql id="ProviderColumns">
+        id, provider_code, name, billing_mode, auth_type, upstream_protocol, base_url, supports_cancel,
+        price_multiplier, balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused,
+        status, create_time, update_time
+    </sql>
+
     <select id="selectAll" resultMap="ProviderResultMap">
-        SELECT id, provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
-               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time
+        SELECT <include refid="ProviderColumns"/>
         FROM providers
         ORDER BY id ASC
     </select>
 
     <select id="selectById" resultMap="ProviderResultMap">
-        SELECT id, provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
-               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time
+        SELECT <include refid="ProviderColumns"/>
         FROM providers
         WHERE id = #{id,jdbcType=BIGINT}
     </select>
 
     <select id="selectByCode" resultMap="ProviderResultMap">
-        SELECT id, provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
-               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time
+        SELECT <include refid="ProviderColumns"/>
         FROM providers
         WHERE provider_code = #{providerCode,jdbcType=VARCHAR}
     </select>
 
     <select id="selectByName" resultMap="ProviderResultMap">
-        SELECT id, provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
-               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time
+        SELECT <include refid="ProviderColumns"/>
         FROM providers
         WHERE name = #{name,jdbcType=VARCHAR}
     </select>
 
     <insert id="insert" parameterType="com.shoebill.supplier.internal.mapper.entity.ProviderRow"
             useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO providers (provider_code, name, supplier_type, protocol, base_url, supports_cancel, price_multiplier,
-                               balance_scope_code, balance_usd, overage_usd, balance_seq, balance_paused, status, create_time, update_time)
-        VALUES (#{providerCode,jdbcType=VARCHAR}, #{name,jdbcType=VARCHAR}, #{supplierType,jdbcType=VARCHAR},
-                #{protocol,jdbcType=VARCHAR}, #{baseUrl,jdbcType=VARCHAR}, #{supportsCancel,jdbcType=TINYINT},
+        INSERT INTO providers (provider_code, name, billing_mode, auth_type, upstream_protocol, base_url,
+                               supports_cancel, price_multiplier, balance_scope_code, balance_usd,
+                               overage_usd, balance_seq, balance_paused, status, create_time, update_time)
+        VALUES (#{providerCode,jdbcType=VARCHAR}, #{name,jdbcType=VARCHAR}, #{billingMode,jdbcType=VARCHAR},
+                #{authType,jdbcType=VARCHAR}, #{upstreamProtocol,jdbcType=VARCHAR},
+                #{baseUrl,jdbcType=VARCHAR}, #{supportsCancel,jdbcType=TINYINT},
                 #{priceMultiplier,jdbcType=DECIMAL}, #{balanceScopeCode,jdbcType=VARCHAR},
                 #{balanceUsd,jdbcType=DECIMAL}, #{overageUsd,jdbcType=DECIMAL}, #{balanceSeq,jdbcType=BIGINT},
                 #{balancePaused,jdbcType=TINYINT}, #{status,jdbcType=VARCHAR}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -66,8 +71,9 @@
         UPDATE providers
         SET provider_code = #{providerCode,jdbcType=VARCHAR},
             name = #{name,jdbcType=VARCHAR},
-            supplier_type = #{supplierType,jdbcType=VARCHAR},
-            protocol = #{protocol,jdbcType=VARCHAR},
+            billing_mode = #{billingMode,jdbcType=VARCHAR},
+            auth_type = #{authType,jdbcType=VARCHAR},
+            upstream_protocol = #{upstreamProtocol,jdbcType=VARCHAR},
             base_url = #{baseUrl,jdbcType=VARCHAR},
             supports_cancel = #{supportsCancel,jdbcType=TINYINT},
             price_multiplier = #{priceMultiplier,jdbcType=DECIMAL},

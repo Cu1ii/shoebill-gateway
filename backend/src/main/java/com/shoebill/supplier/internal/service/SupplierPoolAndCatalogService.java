@@ -8,7 +8,7 @@ import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierPoolApi;
 import com.shoebill.supplier.SupplierPricing;
-import com.shoebill.supplier.SupplierType;
+import com.shoebill.supplier.BillingMode;
 import com.shoebill.supplier.UpstreamAccountCandidate;
 import com.shoebill.supplier.internal.service.SupplierBalanceService.BalanceOpResult;
 import com.shoebill.supplier.internal.service.SupplierSnapshotStore.AccountInternal;
@@ -97,7 +97,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
                 model.supplierCode(),
                 model.id(),
                 model.modelCode(),
-                model.supplierType(),
+                model.billingMode(),
                 model.inputPricePerMillion(),
                 model.cachedInputPricePerMillion(),
                 model.outputPricePerMillion(),
@@ -126,7 +126,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
         if (provider == null || !"active".equals(provider.status())) {
             return List.of();
         }
-        if (provider.supplierType() == SupplierType.API_KEY && provider.balanceUsd() != null && provider.balancePaused()) {
+        if (provider.billingMode() == BillingMode.PAY_AS_YOU_GO && provider.balanceUsd() != null && provider.balancePaused()) {
             return List.of();
         }
         List<AccountInternal> accounts = snap.accountsOfProvider(provider.id());
@@ -149,7 +149,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
             if (acc.maxConcurrency() != null && acc.maxConcurrency() > 0L && conc >= acc.maxConcurrency()) {
                 continue;
             }
-            if (provider.supplierType() == SupplierType.API_KEY && provider.balanceUsd() != null) {
+            if (provider.billingMode() == BillingMode.PAY_AS_YOU_GO && provider.balanceUsd() != null) {
                 BalanceOpResult bal = balanceService.check(provider, acc.balanceScopeCode(), BigDecimal.ZERO);
                 if (!bal.ok()) {
                     continue;
@@ -161,8 +161,9 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
                     acc.name(),
                     provider.id(),
                     provider.providerCode(),
-                    provider.supplierType(),
+                    provider.billingMode(),
                     acc.authType(),
+                    provider.upstreamProtocol(),
                     acc.balanceScopeCode(),
                     acc.priority(),
                     acc.weight(),
@@ -240,7 +241,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
         BigDecimal estUserCost = estimateUserCostUsd(modelId, estInputTokens, estMaxOutputTokens);
         String reservationId = CodeGenerator.newCode("sres");
 
-        if (provider.supplierType() == SupplierType.API_KEY && provider.balanceUsd() != null) {
+        if (provider.billingMode() == BillingMode.PAY_AS_YOU_GO && provider.balanceUsd() != null) {
             BalanceOpResult res = balanceService.reserve(provider, account.balanceScopeCode(), reservationId, estApiCost);
             if (!res.ok()) {
                 healthStore.decrementAccountConcurrency(accountCode);
@@ -267,7 +268,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
                 reservationId,
                 provider.id(),
                 provider.providerCode(),
-                provider.supplierType(),
+                provider.billingMode(),
                 model.id(),
                 model.modelCode(),
                 account.id(),

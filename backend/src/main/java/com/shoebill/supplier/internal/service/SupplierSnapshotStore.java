@@ -2,17 +2,22 @@ package com.shoebill.supplier.internal.service;
 
 import com.shoebill.common.pubsub.ConfigReloadBroadcaster;
 import com.shoebill.common.util.CodeGenerator;
-import com.shoebill.supplier.AccountAuthType;
 import com.shoebill.supplier.AccountHealthStatus;
+import com.shoebill.supplier.AuthType;
+import com.shoebill.supplier.BillingMode;
+import com.shoebill.supplier.CredentialStatus;
 import com.shoebill.supplier.ProviderAccountSummary;
 import com.shoebill.supplier.SupplierModelView;
-import com.shoebill.supplier.SupplierType;
+import com.shoebill.supplier.UpstreamProtocol;
+import com.shoebill.supplier.internal.crypto.CredentialCipher;
 import com.shoebill.supplier.internal.mapper.ModelMapper;
 import com.shoebill.supplier.internal.mapper.ProviderKeyMapper;
 import com.shoebill.supplier.internal.mapper.ProviderMapper;
+import com.shoebill.supplier.internal.mapper.UpstreamCredentialMapper;
 import com.shoebill.supplier.internal.mapper.entity.ModelRow;
 import com.shoebill.supplier.internal.mapper.entity.ProviderKeyRow;
 import com.shoebill.supplier.internal.mapper.entity.ProviderRow;
+import com.shoebill.supplier.internal.mapper.entity.UpstreamCredentialRow;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -40,6 +45,8 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
 
     private final ProviderMapper providerMapper;
     private final ProviderKeyMapper providerKeyMapper;
+    private final UpstreamCredentialMapper credentialMapper;
+    private final CredentialCipher credentialCipher;
     private final ModelMapper modelMapper;
     private final ConfigReloadBroadcaster reloadBroadcaster;
 
@@ -50,11 +57,15 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
     public SupplierSnapshotStore(
             ProviderMapper providerMapper,
             ProviderKeyMapper providerKeyMapper,
+            UpstreamCredentialMapper credentialMapper,
+            CredentialCipher credentialCipher,
             ModelMapper modelMapper,
             ConfigReloadBroadcaster reloadBroadcaster
     ) {
         this.providerMapper = providerMapper;
         this.providerKeyMapper = providerKeyMapper;
+        this.credentialMapper = credentialMapper;
+        this.credentialCipher = credentialCipher;
         this.modelMapper = modelMapper;
         this.reloadBroadcaster = reloadBroadcaster;
     }
@@ -118,7 +129,9 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
 
         Map<Long, ProviderInternal> providersById = new HashMap<>();
         for (ProviderRow p : providers) {
-            SupplierType st = parseSupplierType(p.getSupplierType());
+            BillingMode bm = BillingMode.fromRaw(p.getBillingMode());
+            AuthType at = AuthType.fromRaw(p.getAuthType());
+            UpstreamProtocol up = UpstreamProtocol.fromRaw(p.getUpstreamProtocol());
             String code = (p.getProviderCode() == null || p.getProviderCode().isBlank())
                     ? "sup_" + p.getId()
                     : p.getProviderCode();
@@ -130,8 +143,9 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
                     p.getId(),
                     code,
                     p.getName(),
-                    st,
-                    p.getProtocol() == null || p.getProtocol().isBlank() ? "openai_compatible" : p.getProtocol(),
+                    bm,
+                    at,
+                    up,
                     p.getBaseUrl(),
                     p.getSupportsCancel() != null && p.getSupportsCancel() == 1,
                     mult,
@@ -142,6 +156,11 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
                     p.getBalancePaused() != null && p.getBalancePaused() == 1,
                     p.getStatus()
             ));
+        }
+
+        Map<String, UpstreamCredentialRow> credsByAccount = new HashMap<>();
+        for (UpstreamCredentialRow c : credentialMapper.selectAllActive()) {
+            credsByAccount.put(c.getAccountCode(), c);
         }
 
         Map<Long, List<AccountInternal>> accountsByProviderId = new HashMap<>();
@@ -157,24 +176,36 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
             String accCode = (pk.getAccountCode() == null || pk.getAccountCode().isBlank())
                     ? "acc_" + pk.getId()
                     : pk.getAccountCode();
-            AccountAuthType authType = parseAuthType(pk.getAuthType());
+            UpstreamCredentialRow cred = credsByAccount.get(accCode);
+            AuthType authType = cred == null ? prov.authType() : AuthType.fromRaw(cred.getAuthType());
+            CredentialStatus credStatus = cred == null ? CredentialStatus.REAUTH_REQUIRED : CredentialStatus.fromRaw(cred.getCredentialStatus());
             AccountHealthStatus health = parseHealthStatus(pk.getHealthStatus());
             String scopeCode = (pk.getBalanceScopeCode() == null || pk.getBalanceScopeCode().isBlank())
                     ? prov.balanceScopeCode()
                     : pk.getBalanceScopeCode();
-            String rawCred = pk.getApiKey() == null ? "" : pk.getApiKey();
-            String keyMask = CodeGenerator.maskSecret(rawCred);
+            String rawCred = "";
+            if (cred != null && cred.getSecretCiphertext() != null && !cred.getSecretCiphertext().isBlank()) {
+                try {
+                    rawCred = credentialCipher.decrypt(cred.getSecretCiphertext());
+                } catch (Exception ex) {
+                    log.warn("Failed decrypting credential for account={}", accCode);
+                }
+            }
+            String keyMask = rawCred.isEmpty() ? "" : CodeGenerator.maskSecret(rawCred);
             AccountInternal acc = new AccountInternal(
                     pk.getId(),
                     accCode,
                     pk.getProviderId(),
                     prov.providerCode(),
-                    prov.supplierType(),
+                    prov.billingMode(),
+                    prov.upstreamProtocol(),
                     pk.getName() == null || pk.getName().isBlank() ? "key-" + pk.getId() : pk.getName(),
+                    pk.getExternalIdentity(),
                     authType,
                     rawCred,
                     keyMask,
-                    pk.getCredentialExpiresTime(),
+                    credStatus,
+                    cred == null ? null : cred.getExpiresTime(),
                     scopeCode,
                     pk.getPriority() == null ? 100 : pk.getPriority(),
                     pk.getWeight() == null ? 100 : pk.getWeight(),
@@ -195,7 +226,7 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
                     prov.id(),
                     prov.providerCode(),
                     prov.name(),
-                    prov.supplierType(),
+                    prov.billingMode(),
                     acc.authType(),
                     acc.keyMask(),
                     acc.balanceScopeCode(),
@@ -227,8 +258,9 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
                     prov.id(),
                     prov.providerCode(),
                     prov.name(),
-                    prov.supplierType(),
-                    prov.protocol(),
+                    prov.billingMode(),
+                    prov.authType(),
+                    prov.upstreamProtocol(),
                     m.getUpstreamModel(),
                     prov.supportsCancel(),
                     m.getPriority() == null ? 100 : m.getPriority(),
@@ -259,7 +291,7 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
                 .append(p.getPriceMultiplier()).append(':').append(p.getBalancePaused()).append(';'));
         keys.forEach(k -> fp.append("k:").append(k.getId()).append(':')
                 .append(k.getStatus()).append(':').append(k.getHealthStatus()).append(':')
-                .append(k.getPriority()).append(':').append(k.getCredentialExpiresTime()).append(';'));
+                .append(k.getPriority()).append(';'));
         models.forEach(m -> fp.append("m:").append(m.getId()).append(':')
                 .append(m.getModelCode()).append(':').append(m.getStatus()).append(':')
                 .append(m.getInputPricePerMillion()).append(':').append(m.getOutputPricePerMillion()).append(';'));
@@ -279,20 +311,6 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
         );
     }
 
-    private static SupplierType parseSupplierType(String raw) {
-        if (raw != null && "SUBSCRIPTION".equalsIgnoreCase(raw.trim())) {
-            return SupplierType.SUBSCRIPTION;
-        }
-        return SupplierType.API_KEY;
-    }
-
-    private static AccountAuthType parseAuthType(String raw) {
-        if (raw != null && "OAUTH_TOKEN".equalsIgnoreCase(raw.trim())) {
-            return AccountAuthType.OAUTH_TOKEN;
-        }
-        return AccountAuthType.API_KEY;
-    }
-
     private static AccountHealthStatus parseHealthStatus(String raw) {
         if (raw == null || raw.isBlank()) {
             return AccountHealthStatus.AVAILABLE;
@@ -308,8 +326,9 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
             long id,
             String providerCode,
             String name,
-            SupplierType supplierType,
-            String protocol,
+            BillingMode billingMode,
+            AuthType authType,
+            UpstreamProtocol upstreamProtocol,
             String baseUrl,
             boolean supportsCancel,
             BigDecimal priceMultiplier,
@@ -326,11 +345,14 @@ public class SupplierSnapshotStore implements SmartInitializingSingleton {
             String accountCode,
             long providerId,
             String supplierCode,
-            SupplierType supplierType,
+            BillingMode billingMode,
+            UpstreamProtocol upstreamProtocol,
             String name,
-            AccountAuthType authType,
+            String externalIdentity,
+            AuthType authType,
             String credentialSecret,
             String keyMask,
+            CredentialStatus credentialStatus,
             LocalDateTime credentialExpiresTime,
             String balanceScopeCode,
             int priority,

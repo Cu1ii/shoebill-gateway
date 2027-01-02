@@ -8,7 +8,7 @@ public record AcquiredResourceHandle(
         String reservationId,
         long supplierId,
         String supplierCode,
-        SupplierType supplierType,
+        BillingMode billingMode,
         long modelId,
         String modelCode,
         long accountId,
@@ -21,7 +21,7 @@ public record AcquiredResourceHandle(
 ) {
     public static AcquiredResourceHandle failed(String reason, long supplierId, long accountId, String accountCode) {
         return new AcquiredResourceHandle(
-                false, reason, null, supplierId, "", SupplierType.API_KEY,
+                false, reason, null, supplierId, "", BillingMode.PAY_AS_YOU_GO,
                 0L, "", accountId, accountCode, "", "", true,
                 BigDecimal.ZERO, BigDecimal.ZERO
         );

@@ -15,7 +15,8 @@ class ShoebillPropertiesValidatorTest {
     private static ShoebillProperties baseProperties() {
         return new ShoebillProperties(
                 new ShoebillProperties.Instance("gw-local-1", ""),
-                new ShoebillProperties.Security("", "change-me-internal"),
+                new ShoebillProperties.Security("", "change-me-internal",
+                        "ZGV2LW9ubHktMzItYnl0ZS1rZXktY2hhbmdlLW1lISE="),
                 new ShoebillProperties.Redis(
                         "redis://127.0.0.1:6379", "", 0,
                         500L, 500L, 0, 90000L, 15000L, 30000L, 550L
