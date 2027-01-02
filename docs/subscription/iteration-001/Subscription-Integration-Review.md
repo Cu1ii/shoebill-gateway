@@ -7,6 +7,7 @@
 | 议题 | 结论 | 状态 |
 | --- | --- | --- |
 | `SUB-001` | 六个核心领域通过公开接口协作；供应商维护资源池，推理请求支持两种调度范围，首 Token 后禁止切换。消费领域接收持久化用量事实并同步提交供应商结算，供应商封装 Redis 实时扣减和 MQ 异步落账。 | 已确认（后端已落地） |
+| [SUB-002](#sub-002) | `supplier` 定义单次调用的 `SupplierRequest`、`SupplierResponse`，用 COLA 扩展点适配厂商；`inference` 管理请求生命周期和客户端协议。账号与凭证 1:1，OAuth 通过单延时消息异步刷新。 | 架构已确认（待实施） |
 
 ## 评审方式
 
@@ -26,6 +27,8 @@
 
 **状态：已确认（后端已落地）** · 2027-01-01 · [调研基线](Subscription-Integration-Study.md) · [修订后的 MVP PRD](../../MVP-PRD-v0.7.md)
 
+> 本节保留当时的设计和落地口径。后续以 [SUB-002](#sub-002) 为准：原 `API_KEY` 供应商类型表示按量模式，订阅账号也可以用 API Key；账号、凭证、资源池读取与上游调用边界按新决策调整。首 Token 以网关收到有效内容为准，429 切换按第 5 节区分影响范围。
+
 ### 1. 目标与提案
 
 当前大量业务集中在 `gateway` 包中，供应商、模型、账号、用户组、限流、请求转发、消费结算和使用记录之间缺少清晰的数据所有权。订阅接入还需要在同一请求链路中同时支持 API Key 类型供应商和订阅类型供应商。
@@ -44,12 +47,14 @@
 
 #### 校验依据与存量兼容
 
+原网关模块与额度脚本以调研提交 `b3ed9f2` 为准。下表中已移除的文件按该提交下的路径列出，Java 路径相对 `backend/src/main/java/com/shoebill/`。
+
 | 现状 | 本轮调整与校验点 |
 | --- | --- |
 | [现有技术设计](../../MVP-TechDesign-v0.1.md)及[架构测试](../../../backend/src/test/java/com/shoebill/ModulithArchitectureTest.java)以原有模块为基础 | 延续模块校验和限流核心不依赖 Web 的约束；跨域只允许访问明确公开的契约，禁止访问内部服务、持久化对象、表和其他领域的缓存键 |
-| [模型及使用记录表](../../../backend/src/main/resources/db/schema.sql)和[管理入口](../../../backend/src/main/java/com/shoebill/gateway/admin/AdminService.java)按单来源模型管理，模型名在业务层全局查重 | 改为供应商内模型名唯一；存量供应商按 API Key 类型、倍率 1 迁移，保留原名调用、组授权和历史记录。新来源需单独授权，不能随同名模型自动获得权限 |
-| [准入](../../../backend/src/main/java/com/shoebill/gateway/proxy/ChatAdmissionService.java)、[上游选择](../../../backend/src/main/java/com/shoebill/gateway/proxy/UpstreamRequestFactory.java)和[流式会话](../../../backend/src/main/java/com/shoebill/gateway/proxy/ChatStreamSession.java)集中在原网关模块 | 静态 Key 轮询改为从池中选源；请求与尝试分别标识；原统一返回上游错误改为 PRD 第 5 节限定的切换 |
-| [现有限流接口](../../../backend/src/main/java/com/shoebill/ratelimiter/RateLimiterFacade.java)包含用户额度能力，[额度预检](../../../backend/src/main/resources/lua/quota_check_and_inc.lua)未冻结本次预估美元费用 | 将用户预算迁入消费领域，执行前原子预留；保留原两层限流、公平出队和 TPM 回填行为 |
+| [模型及使用记录表](../../../backend/src/main/resources/db/schema.sql)和原管理入口 `gateway/admin/AdminService.java` 按单来源模型管理，模型名在业务层全局查重 | 改为供应商内模型名唯一；存量供应商按 API Key 类型、倍率 1 迁移，保留原名调用、组授权和历史记录。新来源需单独授权，不能随同名模型自动获得权限 |
+| 准入、上游选择和流式会话原集中在 `gateway/proxy/` 下的 `ChatAdmissionService.java`、`UpstreamRequestFactory.java` 和 `ChatStreamSession.java` | 静态 Key 轮询改为从池中选源；请求与尝试分别标识；原统一返回上游错误改为 PRD 第 5 节限定的切换 |
+| [限流接口](../../../backend/src/main/java/com/shoebill/ratelimiter/RateLimiterFacade.java)原包含用户额度能力，`backend/src/main/resources/lua/quota_check_and_inc.lua` 未冻结本次预估美元费用 | 将用户预算迁入消费领域，执行前原子预留；保留原两层限流、公平出队和 TPM 回填行为 |
 | [后端依赖](../../../backend/pom.xml)已有 Spring Modulith 1.2.13 核心和 RocketMQ 客户端 | 进程内事件需补充 JDBC Event Publication Registry 及事件表、失败重投与重启恢复配置；已有 MQ 客户端不能替代事件注册表 |
 
 ### 2. 领域划分
@@ -432,3 +437,130 @@ sequenceDiagram
 - **供应商余额与 Redis 变动日志**：存量 `API_KEY` 供应商 `providers.balance_usd IS NULL`（Redis 中记为 `-1`）默认视为不限余额以保持兼容；配置具体美元余额后由 `supplier_balance_ops.lua` 原子预留/结算并按 `shoebill.supplier.balance-changelog-retention-days=7` 天保留 Redis 变动日志，异步有序写入 `topic_supplier_ledger/tag_settle` (`pg_supplier_ledger` / `cg_supplier_supplier_ledger_settle`)。`SUBSCRIPTION` 供应商仅累计 `provider_keys.local_spent_usd` 与账本流水，不扣减供应商余额，并预留 `UpstreamEntitlementSyncAdapter` 扩展点。
 - **零输出与费用未知对账**：调用方主动取消或执行超时且确认已产生 0 个输出 Token 时，免除用户侧计费（`user_cost_usd = 0`），供应商侧按实际规则独立记账；首 Token 后断流导致 Token 用量未知时，计费状态落为 `PENDING_RECONCILE`，暂不释放用户/供应商侧预留，支持通过 `/admin/api/consumption/pending-reconcile` 与 `/admin/api/consumption/reconcile/{settlementKey}` 人工确认补算。
 - **公开事件契约与重启重投**：`TokenUsageRecorded` 位于 `com.shoebill.consumption`，通过 Spring Modulith `EVENT_PUBLICATION`（MySQL 持久化，`schema-initialization.enabled=false`）保证与业务主库同事务落盘；重启自动重投（`spring.modulith.events.republish-outstanding-events-on-restart=true`）并辅以定时补偿扫描（`shoebill.events.republish-interval-seconds=30` / `republish-older-than-seconds=30`）。
+
+---
+
+<a id="sub-002"></a>
+
+## `SUB-002`：订阅账号接入、凭证刷新与单次上游调用
+
+**状态：架构已确认，待实施** · 2027-01-01 · [目标业务需求](../../MVP-PRD-v0.7.md)
+
+### 1. 为什么调整 SUB-001
+
+Kimi Coding Plan 可以用 API Key 消费订阅权益；ChatGPT 的 OAuth 接入又可能要求将 Chat 请求转为 Responses，并从流中读出结果。鉴权方式既不能决定如何结算，也不能决定客户端该收到什么格式。另一个例子是 Jev：它接收 `state` 和 `questions` 并返回结构化判断，不能套用聊天消息和文本增量。
+
+| 现有实现或调研依据 | 本轮调整 |
+| --- | --- |
+| [SupplierPoolApi](../../../backend/src/main/java/com/shoebill/supplier/SupplierPoolApi.java) 对调用方暴露 HTTP 响应和流处理器；[受控调用器](../../../backend/src/main/java/com/shoebill/supplier/internal/service/SupplierControlledHttpInvoker.java) 固定请求 Chat 路径 | 保留凭证与实际 HTTP 调用在 `supplier` 内，公开单次调用业务契约，客户端协议处理留在 `inference` |
+| [账号记录](../../../backend/src/main/java/com/shoebill/supplier/internal/mapper/entity/ProviderKeyRow.java) 混合账号与凭证；[供应商快照](../../../backend/src/main/java/com/shoebill/supplier/internal/service/SupplierSnapshotStore.java) 包含密钥 | 独立实体，按需从 MySQL 读取，去掉供应商配置和凭证快照 |
+| Sub2API v0.2.34 的 [Chat 转发](https://github.com/Wei-Shaw/sub2api/blob/v0.2.34/backend/internal/service/openai_gateway_chat_completions.go#L93) 和 [Codex 适配](https://github.com/Wei-Shaw/sub2api/blob/v0.2.34/backend/internal/service/openai_codex_transform.go#L190) | 借鉴上游适配与权益观测。是否允许切换始终看上游有效输出，不以客户端已写字节数判断 |
+
+### 2. 供应商配置与首期范围
+
+| 独立属性 | 业务含义 |
+| --- | --- |
+| `billingMode` | `PAY_AS_YOU_GO` 按共享余额主体预留和结算，默认倍率 1；`SUBSCRIPTION` 只按账号累计本地折算金额和用量，真实权益独立维护 |
+| `authType` | `API_KEY` 使用已录入的密钥；`OAUTH` 在线授权、检查有效期并按需刷新 |
+| `upstreamProtocol` | 决定上游路径、参数与响应解析。与客户端入口分别选择；启用前校验该组合有适配实现 |
+
+同一厂商的按量和订阅渠道分别建供应商。迁移时将存量供应商的 `API_KEY` 类型映射为按量模式，保留实际凭证类型、价格、授权、账号归属和历史账本；不能据 `authType` 反推消费模式。
+
+| 首期渠道 | 消费 / 鉴权 | 目标上游适配 | 客户端能力 |
+| --- | --- | --- | --- |
+| OpenAI API | 按量 / API Key | OpenAI Chat 或 Responses | Chat |
+| ChatGPT 订阅 | 订阅 / OAuth | Codex Responses | Chat |
+| [Kimi Coding Plan](https://www.kimi.com/code/docs/) | 订阅 / API Key | OpenAI 兼容协议 | Chat |
+| DeepSeek API | 按量 / API Key | OpenAI Chat 兼容协议 | Chat |
+| MiniMax API | 按量 / API Key | OpenAI Chat 兼容协议 | Chat |
+| [TypeSafe Jev](https://docs.typesafe.ai/api/system-one) | 按量 / API Key | System One | Decision |
+
+客户端入口为 `POST /v1/chat/completions`（流式或非流式）和 `POST /v1/systemone`（非流式）。`inference` 按入口过滤不兼容的候选，换源时也要复核。两个入口共用授权、限流、预算、调度、用量归因和结算。
+
+### 3. 单次上游调用契约
+
+**两份契约都由 `supplier` 定义和公开，模块依赖方向为 `inference` → `supplier`。** `inference` 只提交 `SupplierRequest`，只依据 `SupplierResponse` 处理上游结果。返回数据沿原调用传回，不要求 `supplier` 依赖 `inference` 的类型。
+
+```mermaid
+sequenceDiagram
+  participant C as 客户端
+  participant I as inference
+  participant S as supplier
+  participant U as 上游厂商
+  C->>I: Chat 或 System One 请求
+  I->>I: 校验、选源、准入、预留
+  I->>S: SupplierRequest（指定一次尝试）
+  S->>S: 复核账号、取凭证、选择 COLA 扩展
+  S->>U: 发出一次推理请求
+  loop 上游响应或分片
+    U-->>S: 厂商协议数据
+    S-->>I: SupplierResponse（内容、用量或状态）
+    I->>I: 先记录有效输出，再按客户端协议编码或聚合
+  end
+  S-->>I: SupplierResponse（本次尝试终态）
+  I->>I: 决定结束请求或按规则发起新尝试
+  I-->>C: 完成客户端响应
+```
+
+| 契约 | 必须表达的业务信息 |
+| --- | --- |
+| `SupplierRequest`：来源与时限 | `requestId`、`attemptId`、`supplierCode`、`modelCode`、`accountCode`、已取得的资源句柄、原请求截止时间和隔离后的会话关联信息。来源必须与句柄匹配 |
+| `SupplierRequest`：输入 | 请求协议、请求内容及流式偏好。可保留原始业务字段以兼容协议扩展；不传客户端连接、网关 Key、厂商凭证或数据库自增主键 |
+| `SupplierResponse`：结果 | 关联本次尝试，按序表达开始、正文或推理增量、工具调用、结构化结果、首个有效输出和实际用量。支持实时分片和一次性完整结果 |
+| `SupplierResponse`：终态 | 完成、失败、取消三者之一；包含已知用量及是否完整、是否发往上游、是否已产生有效输出。失败说明错误类别、影响范围和可用的重试提示；未知用量不填成零 |
+
+**`supplier` 负责上游，`inference` 负责客户端。** 例如上游返回 Responses 文本增量时，`supplier` 提供文本语义；`inference` 对流式 Chat 编码为客户端 SSE，对非流式 Chat 聚合为完整 JSON。Jev 返回结构化判断时，`inference` 输出 System One 结果。跨域不传原始 HTTP 响应处理器，也不要求 `supplier` 拼装客户端帧或写客户端连接。
+
+- `supplier` 只执行指定账号的一次推理调用，不自行换号、换供应商或隐式重放。`inference` 决定超时、取消和 Failover，`supplier` 执行停止或按 PRD 第 5A 节继续读取用量。不同用户的会话上下文必须隔离，亲和命中不改变隔离边界。
+- `supplier` 在解析到首个有效内容时立即传递该事实，失败终态也须保留。`inference` 在向客户端写出或聚合前锁定禁止切换状态。Chat 的正文、推理、工具调用生成内容均算；HTTP 头、心跳、空帧、仅角色帧不算。Jev 以有效结构化判断为界。无法确认可安全重放时不切换。
+- 每次尝试只有一个终态。只有首个有效输出前、符合 PRD 第 5 节的源级失败才可能换源，例如明确的账号级 429。切换时更换 `attemptId`，重新准入和预留，不重置请求时限。已发送但成本未知的尝试保留待核算状态。
+- 实时分片直接随调用返回，不逐片发送 MQ 或持久化事件。请求结束时仍由 `inference` 持久化发布包含各次尝试的 `TokenUsageRecorded`，`consumption` 按 SUB-001 结算。
+
+### 4. 厂商适配与数据归属
+
+`supplier` 内部采用 **Alibaba COLA 扩展点**。按适配器类型、业务用例及协议场景定位扩展，覆盖在线授权、凭证刷新、请求鉴权、上游协议转换及解析、错误分类和权益采集。多个供应商实例可复用同一适配实现，不以管理员创建的 `supplierCode` 硬编码分支。连接、超时、取消和 HTTP 发送由领域内公共调用器执行。扩展点及厂商类型不进入跨领域契约。
+
+供应商、账号、凭证是三个同级实体，通过业务标识关联：供应商与账号 1:N，账号与未删除的凭证 **1:1**，账号与模型 M:N。历史凭证逻辑删除留痕，不参与当前绑定与调度。
+
+1. 管理员选择供应商，接入已有厂商账号。OAuth 走在线授权，授权完成并核对厂商身份后才保存正式账号和凭证；取消授权不产生可调度账号。API Key 渠道录入对应密钥。
+2. 接入后厂商身份和所属供应商不可更改。换账号必须新接入，同一身份可重新授权。刷新只更新该凭证及版本，不改变 `accountCode`、用量、权益归属或亲和关系。移除时逻辑删除，保留历史归因。
+3. 人工启停、凭证有效性、账号健康与冷却、订阅权益分别维护。刷新成功只更新凭证维度，重新计算调度资格，不能解除人工停用、冷却或权益耗尽。
+4. 配置、模型、价格、账号、凭证、健康和权益按需查 MySQL。资源池按数据库状态筛选并结合实时余额、容量复核，不复制一份 Redis 池或本地配置快照。密钥加密保存，仅在 `supplier` 调用时读取，不进入缓存、消息、日志和使用记录。Redis 继续承担实时余额与预留、分布式锁、任务去重以及既有流量控制。
+
+### 5. OAuth 按需刷新与任务并发控制
+
+| 触发入口 | 处理 |
+| --- | --- |
+| 请求前检查 | 有效期充足时直接使用；即将过期时按固定档位延时提交，留出刷新余量，例如剩余 20 分钟投递延时 10 分钟。仍满足调用条件就继续使用；有效期不足则立即提交并返回账号不可用。推理请求不等待刷新 |
+| 管理员手动刷新 | 立即提交到执行队列，已有延时任务不阻挡。手动任务成功后，旧版本的延时任务自然失效 |
+| 资源池维护补偿 | 检查所有已启用且可刷新的过期凭证，包括已被候选池排除的闲置账号，补交遗漏任务。无刷新能力或授权被撤销时提示重新授权 |
+
+任务 `CredentialRefreshRequested` 携带 `taskId`、`credentialCode`、`expectedVersion`、`triggerType`、`retryCount`、`createdAt` 和可选 `operator`。自动任务按凭证与版本去重；标记有时限，投递失败可重提，失效标记不能阻挡补偿。自动、手动和补偿入口共用同一刷新执行逻辑。
+
+```mermaid
+flowchart LR
+  A[临期自动任务] --> D[单个 DELAY Topic]
+  B[手动或紧急刷新] --> D
+  C[遗漏补偿] --> D
+  D --> G[刷新消费者直接执行]
+  G --> L[按 credentialCode 获取凭证锁并查最新版本]
+  L --> V{仍匹配且允许刷新？}
+  V -->|否| X[结束任务]
+  V -->|是| R[执行刷新并按版本更新]
+```
+
+- 请求触发、管理员手动触发和维护补偿都直接投递同一个 RocketMQ 延时 Topic；延时到期后由刷新消费者直接执行，不再增加中转 Topic 和转发消费者。RocketMQ 延时档位只负责推迟投递，实际执行时间允许存在调度偏差。
+- 凭证刷新不要求 RocketMQ 消息按分区或消息组顺序消费。它是状态收敛任务，不是必须按顺序应用的账本事件；Redis 分布式锁、刷新前重查和 MySQL 乐观锁负责处理重复、乱序和手动任务抢先执行。
+- 消费者按 `credentialCode` 获取 Redis 分布式锁，重读 MySQL。已删除、已替换或版本过期的任务直接结束。成功刷新后用乐观锁更新凭证及有效期并递增版本。**更新版本冲突即确认并结束，不重试、不覆盖新值。** 临时故障重新投递延时任务；永久授权失效停止自动重试并要求重新授权。
+- 供应商余额账本、用户消费账本和订阅本地消费流水仍按业务主体使用分组顺序消费；该规则不扩展到 OAuth 刷新任务。
+- 观察各账号最近使用时间、自动任务去重次数、补偿次数、队列等待时长、过期未恢复数量，检查热点账号是否挤占刷新处理能力，以及闲置账号是否长期漏刷。
+
+### 6. 验收条件与待验证项
+
+1. 模块边界检查通过；同一 Chat 客户端请求分别走兼容 Chat 和 Responses 上游，客户端格式一致。非流式聚合中收到有效内容后断流，记录失败且没有第二次调用。Jev 的结构化结果不经 Chat 消息转换。
+2. 同一个 API Key 鉴权方式分别配置按量与订阅渠道，只有按量渠道预留和结算余额。凭证轮换后历史消费仍归原账号；重新授权返回不同账号时拒绝覆盖。
+3. 两实例并发访问同一临期凭证，只产生一项有效自动刷新任务，推理不等待。手动刷新先成功后，旧延时消息、重复消息和乐观锁冲突均不会覆盖新值或反复刷新。
+4. 模拟延时消息重复、乱序、不同凭证并行、同一凭证锁竞争及长期无流量的过期账号。补偿能恢复符合条件的账号，人工禁用或权益耗尽的账号不能重新入池。
+5. 用模拟上游验证错误分类、取消、费用未知和各次尝试用量；检查日志、消息、候选与事件不含认证材料。六个渠道分别完成真实环境验证后再记录接入结果。
+
+**待验证**：各渠道实际可用的授权入口和套餐适用范围、支持的协议参数、权益采集和计价口径；最低可调用有效期、延时档位、去重时限及临时故障重试参数。上述时间示例不是已生效的生产默认值。
