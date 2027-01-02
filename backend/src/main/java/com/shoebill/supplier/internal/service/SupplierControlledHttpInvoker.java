@@ -50,6 +50,17 @@ public class SupplierControlledHttpInvoker implements DisposableBean {
                 .build();
     }
 
+    public CompletableFuture<HttpResponse<Void>> sendRawStream(
+            HttpRequest req,
+            HttpResponse.BodyHandler<Void> bodyHandler
+    ) {
+        return httpClient.sendAsync(req, bodyHandler);
+    }
+
+    public CompletableFuture<HttpResponse<String>> sendRawNonStream(HttpRequest req) {
+        return httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString());
+    }
+
     public CompletableFuture<HttpResponse<Void>> sendStream(
             ProviderRecord provider,
             SupplierModelView model,

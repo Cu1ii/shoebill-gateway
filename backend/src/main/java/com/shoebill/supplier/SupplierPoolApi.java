@@ -26,6 +26,9 @@ public interface SupplierPoolApi {
 
     void releaseResource(String reservationId, String accountCode, boolean confirmNoCost);
 
+    boolean verifyReservationOwner(String reservationId, String accountCode);
+
+    @Deprecated
     CompletableFuture<HttpResponse<Void>> sendStream(
             long modelId,
             String accountCode,
@@ -33,6 +36,7 @@ public interface SupplierPoolApi {
             HttpResponse.BodyHandler<Void> bodyHandler
     );
 
+    @Deprecated
     CompletableFuture<HttpResponse<String>> sendNonStream(
             long modelId,
             String accountCode,

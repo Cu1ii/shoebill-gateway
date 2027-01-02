@@ -37,6 +37,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
     private final SupplierControlledHttpInvoker httpInvoker;
 
     private final ConcurrentHashMap<String, String> reservationScopes = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> reservationOwners = new ConcurrentHashMap<>();
 
     public SupplierPoolAndCatalogService(
             SupplierReadRepository readRepository,
@@ -268,6 +269,7 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
             }
             reservationScopes.put(reservationId, account.balanceScopeCode());
         }
+        reservationOwners.put(reservationId, account.accountCode());
 
         return new AcquiredResourceHandle(
                 true,
@@ -291,6 +293,9 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
     @Override
     public void releaseResource(String reservationId, String accountCode, boolean confirmNoCost) {
         healthStore.decrementAccountConcurrency(accountCode);
+        if (reservationId != null && !reservationId.isBlank()) {
+            reservationOwners.remove(reservationId);
+        }
         if (confirmNoCost && reservationId != null && !reservationId.isBlank()) {
             String scope = reservationScopes.remove(reservationId);
             if (scope != null) {
@@ -299,6 +304,14 @@ public class SupplierPoolAndCatalogService implements SupplierCatalogApi, Suppli
         } else if (reservationId != null) {
             reservationScopes.remove(reservationId);
         }
+    }
+
+    @Override
+    public boolean verifyReservationOwner(String reservationId, String accountCode) {
+        if (reservationId == null || reservationId.isBlank() || accountCode == null || accountCode.isBlank()) {
+            return false;
+        }
+        return accountCode.equals(reservationOwners.get(reservationId));
     }
 
     @Override
