@@ -74,6 +74,7 @@ public class ChatStreamSession {
     private final JsonNode requestBody;
     private final String rawRequestJson;
     private final boolean stream;
+    private final ClientProtocol requestProtocol;
     private final boolean queuedAllow;
     private final long queueWaitMs;
     private final String triggerCondition;
@@ -148,6 +149,48 @@ public class ChatStreamSession {
             SseEmitter sseEmitter,
             DeferredResult<ResponseEntity<Object>> deferredResult
     ) {
+        this(requestId, principal, requestedModel, affinityKey, reasoningEffort,
+                requestBody, rawRequestJson, stream, queuedAllow, queueWaitMs, triggerCondition,
+                pendingRequest, rateLimiterFacade, pendingRequestRegistry, supplierPoolApi,
+                supplierInvocationApi, userQuotaApi, router, affinityStore, finalizationService,
+                tokenEstimator, settingsApi, reporter, properties, objectMapper,
+                admissionExecutor, streamWriterExecutor, heartbeatScheduler,
+                sseEmitter, deferredResult, ClientProtocol.CHAT);
+    }
+
+    public ChatStreamSession(
+            String requestId,
+            AuthenticatedPrincipal principal,
+            String requestedModel,
+            String affinityKey,
+            String reasoningEffort,
+            JsonNode requestBody,
+            String rawRequestJson,
+            boolean stream,
+            boolean queuedAllow,
+            long queueWaitMs,
+            String triggerCondition,
+            PendingRequest pendingRequest,
+            RateLimiterFacade rateLimiterFacade,
+            PendingRequestRegistry pendingRequestRegistry,
+            SupplierPoolApi supplierPoolApi,
+            SupplierInvocationApi supplierInvocationApi,
+            UserQuotaApi userQuotaApi,
+            InferenceRouter router,
+            InferenceAffinityStore affinityStore,
+            InferenceFinalizationService finalizationService,
+            TokenEstimator tokenEstimator,
+            SettingsApi settingsApi,
+            ShoebillReporter reporter,
+            ShoebillProperties properties,
+            ObjectMapper objectMapper,
+            ExecutorService admissionExecutor,
+            ExecutorService streamWriterExecutor,
+            ScheduledExecutorService heartbeatScheduler,
+            SseEmitter sseEmitter,
+            DeferredResult<ResponseEntity<Object>> deferredResult,
+            ClientProtocol requestProtocol
+    ) {
         this.requestId = requestId;
         this.principal = principal;
         this.requestedModel = requestedModel;
@@ -156,6 +199,7 @@ public class ChatStreamSession {
         this.requestBody = requestBody;
         this.rawRequestJson = rawRequestJson;
         this.stream = stream;
+        this.requestProtocol = requestProtocol == null ? ClientProtocol.CHAT : requestProtocol;
         this.queuedAllow = queuedAllow;
         this.queueWaitMs = queueWaitMs;
         this.triggerCondition = triggerCondition;
@@ -268,7 +312,7 @@ public class ChatStreamSession {
                 resHandle.reservationId(),
                 Instant.ofEpochMilli(execDeadlineMs),
                 isolatedAffinity,
-                ClientProtocol.CHAT,
+                requestProtocol,
                 requestBody,
                 stream
         );
@@ -378,6 +422,8 @@ public class ChatStreamSession {
                 }
                 forwardSseLine("[DONE]");
                 completeSseEmitter();
+            } else if (requestProtocol == ClientProtocol.SYSTEM_ONE && ctx.structuredResult != null) {
+                deliverNonStreamSuccess(ctx.structuredResult);
             } else {
                 deliverNonStreamSuccess(buildChatCompletionJson(ctx, effectiveUsage, terminal.finishReason()));
             }
@@ -522,7 +568,8 @@ public class ChatStreamSession {
                     ctx.selection.estInputTokens(),
                     ctx.selection.estOutputTokens(),
                     excludedAccountCodes,
-                    true
+                    true,
+                    requestProtocol
             );
         } catch (com.shoebill.common.web.BizException biz) {
             deliverHttpError(biz.getHttpStatus(), biz.getCode(), biz.getPublicMessage(),

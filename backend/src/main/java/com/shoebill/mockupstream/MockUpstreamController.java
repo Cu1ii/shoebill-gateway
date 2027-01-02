@@ -106,6 +106,36 @@ public class MockUpstreamController {
         executor.shutdownNow();
     }
 
+    @PostMapping("/v1/systemone")
+    public ResponseEntity<Map<String, Object>> mockSystemOne(@RequestBody(required = false) JsonNode body) {
+        receivedTotal.incrementAndGet();
+        http200Started.incrementAndGet();
+        completedGeneration.incrementAndGet();
+        String model = body != null ? body.path("model").asText("jev-latest") : "jev-latest";
+        Map<String, Object> answers = new LinkedHashMap<>();
+        if (body != null && body.has("questions") && body.get("questions").isObject()) {
+            var it = body.get("questions").fields();
+            while (it.hasNext()) {
+                var entry = it.next();
+                String qType = entry.getValue().path("type").asText("noul");
+                if ("choice".equals(qType)) {
+                    String choice = entry.getValue().path("options").isArray()
+                            && !entry.getValue().path("options").isEmpty()
+                            ? entry.getValue().path("options").get(0).asText("ok")
+                            : "ok";
+                    answers.put(entry.getKey(), Map.of("type", "choice", "choice", choice));
+                } else {
+                    answers.put(entry.getKey(), Map.of("type", qType, qType, 0.95));
+                }
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+                "model", model,
+                "answers", answers,
+                "usage", Map.of("input_tokens", 18, "output_tokens", 6)
+        ));
+    }
+
     @PostMapping({"/v1/responses", "/backend-api/codex/responses"})
     public ResponseEntity<SseEmitter> mockResponses(
             @RequestBody(required = false) JsonNode body,

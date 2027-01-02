@@ -7,6 +7,7 @@ import com.shoebill.consumption.UserQuotaCheckResult;
 import com.shoebill.inference.internal.service.InferenceAffinityStore.AffinityTarget;
 import com.shoebill.resourcegroup.GroupModelPolicyView;
 import com.shoebill.resourcegroup.ResourceGroupApi;
+import com.shoebill.supplier.ClientProtocol;
 import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.SupplierModelView;
 import com.shoebill.supplier.SupplierPoolApi;
@@ -71,6 +72,23 @@ public class InferenceRouter {
             Set<String> excludedAccountCodes,
             boolean isFailoverAttempt
     ) {
+        return selectCandidate(userId, groupId, requestedModel, affinityKey,
+                estInputTokens, estOutputTokensOverride, excludedAccountCodes,
+                isFailoverAttempt, ClientProtocol.CHAT);
+    }
+
+    public RoutedSelection selectCandidate(
+            long userId,
+            long groupId,
+            String requestedModel,
+            String affinityKey,
+            long estInputTokens,
+            long estOutputTokensOverride,
+            Set<String> excludedAccountCodes,
+            boolean isFailoverAttempt,
+            ClientProtocol clientProtocol
+    ) {
+        ClientProtocol effectiveProtocol = clientProtocol == null ? ClientProtocol.CHAT : clientProtocol;
         String scope = determineScope(requestedModel);
         List<SupplierModelView> scopeModels;
         if (SCOPE_EXPLICIT.equals(scope)) {
@@ -106,9 +124,22 @@ public class InferenceRouter {
                     "Model access forbidden for your group.");
         }
 
+        // 4.1 按客户端入口协议过滤候选（Chat 与 System One 双向隔离）
+        List<AuthorizedSource> protocolCompatible = authorized.stream()
+                .filter(src -> src.model().upstreamProtocol() != null
+                        && src.model().upstreamProtocol().supports(effectiveProtocol))
+                .toList();
+        if (protocolCompatible.isEmpty()) {
+            if (isFailoverAttempt) {
+                return null;
+            }
+            throw new BizException(400, GatewayErrorCodes.CLIENT_PROTOCOL_UNSUPPORTED,
+                    "Client protocol " + effectiveProtocol.name() + " is not supported by model: " + requestedModel);
+        }
+
         // 4a. 筛选有未排除可用账号的来源
         List<AuthorizedWithAccounts> withAccounts = new ArrayList<>();
-        for (AuthorizedSource auth : authorized) {
+        for (AuthorizedSource auth : protocolCompatible) {
             List<UpstreamAccountCandidate> candidates = supplierPoolApi.getCandidates(
                     auth.model().id(), excludedAccountCodes);
             if (!candidates.isEmpty()) {

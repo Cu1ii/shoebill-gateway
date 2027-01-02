@@ -28,8 +28,10 @@ export const ERROR_CODE_DICTIONARY: ErrorDictionaryEntry[] = [
   { code: '400004', httpStatus: 404, label: '管理操作目标不存在', defaultMessage: 'Target resource not found.', tone: 'danger' },
   { code: '400005', httpStatus: 400, label: '受保护资源禁止删除', defaultMessage: 'Protected resource cannot be deleted.', tone: 'danger' },
   { code: '400006', httpStatus: 409, label: '管理员并发修改锁冲突', defaultMessage: 'Configuration busy, please retry.', tone: 'warning' },
+  { code: '400007', httpStatus: 400, label: '客户端协议与模型上游不兼容', defaultMessage: 'Client protocol not supported by target model.', tone: 'danger' },
   { code: '500001', httpStatus: 503, label: '基础设施依赖故障 Fail-Closed', defaultMessage: 'Service temporarily unavailable, please try again later.', tone: 'danger' },
   { code: '500002', httpStatus: 500, label: '未分类内部服务异常', defaultMessage: 'Internal server error.', tone: 'danger' },
+  { code: '500003', httpStatus: 503, label: '无可用上游候选来源', defaultMessage: 'No available upstream source for model.', tone: 'warning' },
 ];
 
 export const DISPOSITION_META: Record<

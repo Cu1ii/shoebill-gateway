@@ -25,6 +25,7 @@ import com.shoebill.resourcegroup.GroupModelPolicyView;
 import com.shoebill.resourcegroup.ResourceGroupApi;
 import com.shoebill.resourcegroup.UserGroupView;
 import com.shoebill.settings.SettingsApi;
+import com.shoebill.supplier.ClientProtocol;
 import com.shoebill.supplier.SupplierCatalogApi;
 import com.shoebill.supplier.SupplierInvocationApi;
 import com.shoebill.supplier.SupplierModelView;
@@ -134,13 +135,28 @@ public class ChatAdmissionService {
             String reasoningEffort,
             JsonNode requestBody
     ) {
+        return precheckIdentityAndRoute(authorizationHeader, requestedModel, sessionHeader,
+                reasoningEffort, requestBody, ClientProtocol.CHAT);
+    }
+
+    public PrecheckedContext precheckIdentityAndRoute(
+            String authorizationHeader,
+            String requestedModel,
+            String sessionHeader,
+            String reasoningEffort,
+            JsonNode requestBody,
+            ClientProtocol clientProtocol
+    ) {
+        ClientProtocol effectiveProtocol = clientProtocol == null ? ClientProtocol.CHAT : clientProtocol;
         AuthenticatedPrincipal principal = authenticateOrThrow(authorizationHeader);
         identityApi.touchKeyLastUsed(principal.apiKeyId());
         UserGroupView group = resourceGroupApi.getUserGroup(principal.userId());
 
         String affinityKey = InferenceAffinityStore.resolveAffinityKey(
                 sessionHeader, principal.userCode(), requestedModel);
-        long estInput = tokenEstimator.estimateInputTokens(requestBody.get("messages"));
+        long estInput = effectiveProtocol == ClientProtocol.SYSTEM_ONE
+                ? tokenEstimator.estimateTextTokens(requestBody == null ? "" : requestBody.toString())
+                : tokenEstimator.estimateInputTokens(requestBody.get("messages"));
         long estOutOverride = requestBody.has("max_tokens") || requestBody.has("max_completion_tokens")
                 ? tokenEstimator.estimateOutputTokens(requestBody, 1L)
                 : 0L;
@@ -154,7 +170,8 @@ public class ChatAdmissionService {
                     estInput,
                     estOutOverride,
                     Set.of(),
-                    false
+                    false,
+                    effectiveProtocol
             );
             return new PrecheckedContext(
                     CodeGenerator.newUuid(),
@@ -164,7 +181,8 @@ public class ChatAdmissionService {
                     affinityKey,
                     reasoningEffort,
                     selection,
-                    TimeFormats.now()
+                    TimeFormats.now(),
+                    effectiveProtocol
             );
         } catch (BizException ex) {
             String rejectReason = switch (ex.getCode()) {
@@ -172,6 +190,7 @@ public class ChatAdmissionService {
                 case GatewayErrorCodes.MODEL_FORBIDDEN -> "model_forbidden";
                 case GatewayErrorCodes.INSUFFICIENT_QUOTA -> "insufficient_quota";
                 case GatewayErrorCodes.SINGLE_REQUEST_OVER_TPM -> "single_request_over_tpm";
+                case GatewayErrorCodes.CLIENT_PROTOCOL_UNSUPPORTED -> "invalid_request";
                 default -> "upstream_error";
             };
             recordRejectedSync(principal, group, requestedModel, reasoningEffort,
@@ -304,7 +323,8 @@ public class ChatAdmissionService {
                 streamWriterExecutor,
                 heartbeatScheduler,
                 sink.sseEmitter(),
-                sink.deferredResult()
+                sink.deferredResult(),
+                ctx.clientProtocol()
         );
         pr.attachSession(session);
 
@@ -543,8 +563,23 @@ public class ChatAdmissionService {
             String affinityKey,
             String reasoningEffort,
             RoutedSelection selection,
-            LocalDateTime createTime
-    ) {}
+            LocalDateTime createTime,
+            ClientProtocol clientProtocol
+    ) {
+        public PrecheckedContext(
+                String requestId,
+                AuthenticatedPrincipal principal,
+                UserGroupView group,
+                String requestedModel,
+                String affinityKey,
+                String reasoningEffort,
+                RoutedSelection selection,
+                LocalDateTime createTime
+        ) {
+            this(requestId, principal, group, requestedModel, affinityKey,
+                    reasoningEffort, selection, createTime, ClientProtocol.CHAT);
+        }
+    }
 
     private record AdmissionSink(SseEmitter sseEmitter, DeferredResult<ResponseEntity<Object>> deferredResult) {}
 }

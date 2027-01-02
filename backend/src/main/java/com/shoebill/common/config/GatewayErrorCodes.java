@@ -25,6 +25,7 @@ public final class GatewayErrorCodes {
     public static final String TARGET_NOT_FOUND = "400004";
     public static final String DELETE_PROTECTED = "400005";
     public static final String CONFIG_LOCK_BUSY = "400006";
+    public static final String CLIENT_PROTOCOL_UNSUPPORTED = "400007";
 
     public static final String DEPENDENCY_UNAVAILABLE = "500001";
     public static final String INTERNAL_ERROR = "500002";
